@@ -49,6 +49,20 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const short = (h: string) => `${h.slice(0, 10)}…${h.slice(-4)}`;
 const fmtMin = (s: number) => `${Math.floor(s / 60)} min ${s % 60} s`;
 
+/** Public RPCs cap eth_getLogs at ~200 blocks (sepolia.base.org answers 413). Walk back from `head` in chunks, newest first. */
+const LOG_STEP = 190n;
+async function findLatestLog<T>(fetch: (fromBlock: bigint, toBlock: bigint) => Promise<T[]>, head: bigint, floor: bigint): Promise<T | null> {
+  let to = head;
+  while (to >= floor) {
+    const from = to - LOG_STEP > floor ? to - LOG_STEP : floor;
+    const logs = await fetch(from, to);
+    if (logs.length > 0) return logs[logs.length - 1]!;
+    if (from === floor) break;
+    to = from - 1n;
+  }
+  return null;
+}
+
 async function main() {
   const timeoutMin = Number(arg('timeout-min') ?? '90');
   const vault = (arg('vault') ?? process.env.GUARDED_VAULT_ADDRESS ?? '') as `0x${string}` | '';
@@ -80,23 +94,58 @@ async function main() {
   const rows = watched.map((a) => board?.rows.find((r) => r.address.toLowerCase() === a.toLowerCase()));
   if (rows.some((r) => !r || r.navUsd === null || r.dexUsd === null)) throw new Error('Every watched asset needs a NAV and a DEX price on the board.');
 
+  for (const r of rows) {
+    const st = await mirror.getAsset(r!.address as `0x${string}`);
+    if (st.circuitBreakerActive) throw new Error(`${r!.symbol} breaker is already ON. Clear it first (npm run onchain:status), then rerun.`);
+  }
+
   const tickLabel = BigInt(cronTopic) === CRON1000 ? 'Cron1000 (~17 min)' : 'Cron100 (~2 min)';
   console.log(`WATCHDOG DRILL — Base Sepolia + Reactive Lasna testnets`);
   console.log(`sentinel ${sentinel}\nwatched  ${rows.map((r) => r!.symbol).join(', ')}\nfires after ${maxTicks} × ${tickLabel} with no report\n`);
   console.log('Make sure the worker is stopped (pm2 stop sg-worker). Waiting for Reactive to notice the silence…\n');
 
   // ---- last report before the silence
-  const fromBlock = (await base.getBlockNumber()) - 5_000n;
-  const reports = await base.getContractEvents({ address: registry, abi: STOCKGUARD_REGISTRY_ABI, eventName: 'MarketReported', fromBlock });
-  const last = reports[reports.length - 1];
+  const head = await base.getBlockNumber();
+  const last = await findLatestLog(
+    (fromBlock, toBlock) => base.getContractEvents({ address: registry, abi: STOCKGUARD_REGISTRY_ABI, eventName: 'MarketReported', fromBlock, toBlock }),
+    head,
+    head - 5_000n,
+  );
   const lastReportTime = last?.blockNumber ? Number((await base.getBlock({ blockNumber: last.blockNumber })).timestamp) : null;
   if (last?.transactionHash) console.log(`last report  ${txUrl(BASE_SEPOLIA_ID, last.transactionHash)}`);
   const lasnaStart = await lasnaPub.getBlockNumber();
   const baseStart = await base.getBlockNumber();
 
   // ---- wait for the trip
+  /** Poll the registry state (no log range limit), then find the trip tx with chunked log reads. */
+  async function waitTrip(row: (typeof rows)[number] & {}, timeoutMs: number): Promise<{ txHash: Hash; blockNumber: bigint } | null> {
+    const deadline = Date.now() + timeoutMs;
+    let lastPrint = 0;
+    while (Date.now() < deadline) {
+      const st = await mirror!.getAsset(row.address as `0x${string}`);
+      if (st.circuitBreakerActive) {
+        const now = await base.getBlockNumber();
+        const ev = await findLatestLog(
+          (fromBlock, toBlock) =>
+            base.getContractEvents({ address: registry, abi: STOCKGUARD_REGISTRY_ABI, eventName: 'CircuitBreakerTriggered', args: { asset: row.address as `0x${string}` }, fromBlock, toBlock }),
+          now,
+          baseStart,
+        );
+        if (ev?.transactionHash && ev.blockNumber !== null) return { txHash: ev.transactionHash, blockNumber: ev.blockNumber };
+        throw new Error(`${row.symbol} breaker is ON but no CircuitBreakerTriggered log since block ${baseStart}.`);
+      }
+      if (Date.now() - lastPrint > 5 * 60_000) {
+        lastPrint = Date.now();
+        const ticks = await lasnaPub.readContract({ address: sentinel, abi: V2_ABI, functionName: 'silentTicks' }).catch(() => null);
+        console.log(`${new Date().toISOString().slice(11, 19)} UTC  waiting… silentTicks ${ticks ?? '?'} / ${maxTicks}`);
+      }
+      await sleep(15_000);
+    }
+    return null;
+  }
+
   const first = rows[0]!;
-  const trip = await mirror.waitForBreaker(first, baseStart, timeoutMin * 60_000);
+  const trip = await waitTrip(first, timeoutMin * 60_000);
   if (!trip) throw new Error(`No breaker within ${timeoutMin} min. Check: worker really stopped, sentinel balance/debt (npm run onchain:status), cron subscription.`);
 
   const tripReceipt = await base.getTransactionReceipt({ hash: trip.txHash });
@@ -112,8 +161,9 @@ async function main() {
   if (tripBps !== 0n) console.warn(`! the breaker tripped with depegBps ${tripBps}, not 0: this may be a depeg, not the watchdog`);
   const tripTime = Number((await base.getBlock({ blockNumber: trip.blockNumber })).timestamp);
 
-  const fired = await lasnaPub.getLogs({ address: sentinel, event: WATCHDOG_FIRED, fromBlock: lasnaStart });
-  const firedTx = fired[fired.length - 1]?.transactionHash ?? null;
+  const lasnaNow = await lasnaPub.getBlockNumber();
+  const fired = await findLatestLog((fromBlock, toBlock) => lasnaPub.getLogs({ address: sentinel, event: WATCHDOG_FIRED, fromBlock, toBlock }), lasnaNow, lasnaStart).catch(() => null);
+  const firedTx = fired?.transactionHash ?? null;
 
   console.log(`\nWatchdogFired (Lasna)   ${firedTx ? txUrl(REACTIVE_LASNA_ID, firedTx) : '(not found yet)'}`);
   console.log(`breaker tripped (Base)  ${txUrl(BASE_SEPOLIA_ID, trip.txHash)}`);
@@ -122,7 +172,7 @@ async function main() {
   // the other watched assets
   const others: { symbol: string; tx: string }[] = [];
   for (const r of rows.slice(1)) {
-    const t = await mirror.waitForBreaker(r!, baseStart, 120_000);
+    const t = await waitTrip(r!, 180_000);
     if (t) others.push({ symbol: r!.symbol, tx: t.txHash });
   }
 
