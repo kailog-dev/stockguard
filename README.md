@@ -1,5 +1,7 @@
 # StockGuard
 
+[![test](https://github.com/kailog-dev/stockguard/actions/workflows/test.yml/badge.svg)](https://github.com/kailog-dev/stockguard/actions/workflows/test.yml)
+
 **Is your tokenized stock trading at its real price?**
 
 **Live board:** https://stockguard.dev · **Demo (2:51):** https://youtu.be/vCOzmeiQNus · **Alerts:** https://t.me/stockguard_live
@@ -42,7 +44,7 @@ DexScreener (Base pools) ──────┘        │                       
 
 | Path | What it is |
 | --- | --- |
-| `contracts/` | Foundry project: `StockGuardRegistry.sol`, `DepegSentinelRSC.sol`, 33 tests incl. an end-to-end loop test |
+| `contracts/` | Foundry project: `StockGuardRegistry.sol`, `StockGuardSentinelV2.sol` (depeg + watchdog, active), `DepegSentinelRSC.sol` (v1), `GuardedVault.sol`; 52 tests incl. an end-to-end loop test |
 | `packages/core` | Risk engine (integer math identical to Solidity), board builder, alert state machine, data sources, file store, hash-chained audit log |
 | `apps/worker` | Polls, builds the board, sends alerts, mirrors confirmed depegs on-chain; `setup` and `drill` commands |
 | `apps/api` | Hono API (board, asset detail, history, token checker, on-chain log, x402 agent endpoint) |
