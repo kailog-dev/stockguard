@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>StockGuard for developers — free NAV-vs-DEX data for tokenized stocks on Base</title>
+<meta name="description" content="Free JSON API: NAV vs DEX price, gap, grade and market-hours status for every Coinbase tokenized stock on Base, updated every minute. On-chain isHealthy() gate for contracts." />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<style>
+  :root {
+    --bg: #0b0d10; --panel: #12161b; --line: #222932; --text: #e6e9ee; --dim: #8b95a3; --faint: #5a6472;
+    --ok: #3ccf8e; --warn: #f2b84b; --bad: #ff5c5c; --gold: #d4a84a;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: inherit; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+  .brand img { flex: none; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h1 small { color: var(--dim); font-weight: 400; font-size: 15px; margin-left: 8px; }
+  nav a { color: var(--dim); text-decoration: none; margin-left: 14px; font-size: 14px; }
+  nav a:hover { color: var(--text); }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 38px 0 12px; font-weight: 600; }
+  .lede { color: var(--dim); max-width: 760px; margin: 14px 0 0; font-size: 16px; }
+  .lede b { color: var(--text); font-weight: 600; }
+  .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 22px; }
+  .fact { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .fact b { display: block; font-size: 22px; font-family: var(--mono); font-weight: 600; }
+  .fact span { color: var(--dim); font-size: 13px; }
+  .ep { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 12px; }
+  .ep h3 { margin: 0 0 6px; font: 600 14px var(--mono); }
+  .ep h3 .m { color: var(--ok); margin-right: 8px; }
+  .ep p { margin: 0 0 10px; color: var(--dim); font-size: 14px; }
+  pre { margin: 0; background: #0e1216; border: 1px solid var(--line); border-radius: 8px; padding: 12px 70px 12px 14px; overflow-x: auto; font: 12.5px/1.6 var(--mono); color: #cfd6df; position: relative; }
+  .copy { position: absolute; top: 8px; right: 8px; background: var(--panel); color: var(--dim); border: 1px solid var(--line); border-radius: 6px; font: 12px system-ui; padding: 3px 8px; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 500; font-size: 12.5px; }
+  td code, p code, li code { font-family: var(--mono); font-size: 12.5px; color: #cfd6df; }
+  .tablewrap { border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; background: var(--panel); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; color: var(--dim); font-size: 14px; }
+  .box b { color: var(--text); display: block; margin-bottom: 4px; }
+  ul { margin: 6px 0 0; padding-left: 18px; }
+  li { margin: 3px 0; }
+  .live { font: 12.5px var(--mono); color: var(--dim); margin-top: 10px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--faint); }
+  .live.ok .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(60,207,142,.15); }
+  footer { margin-top: 40px; color: var(--faint); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 16px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+  @media (max-width: 720px) { .facts { grid-template-columns: repeat(2, 1fr); } .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="/">
+      <img src="/logo-mark.svg" width="34" height="34" alt="" />
+      <h1>StockGuard<small>for developers</small></h1>
+    </a>
+    <nav><a href="/">Live board</a><a href="/xl/">X Layer</a><a href="https://github.com/kailog-dev/stockguard">GitHub</a></nav>
+  </header>
+
+  <p class="lede">Building on <b>tokenized stocks on Base</b>? Before your app lends, swaps, liquidates or prices one, ask whether its DEX price is still tied to the real stock. StockGuard answers that <b>every minute for all 415 Coinbase tokenized stocks</b>, for free, as JSON or as one on-chain call.</p>
+  <div class="live" id="live"><span class="dot"></span>checking the API…</div>
+
+  <div class="facts">
+    <div class="fact"><b>415</b><span>tokenized stocks tracked</span></div>
+    <div class="fact"><b>60 s</b><span>refresh</span></div>
+    <div class="fact"><b>2 s</b><span>median report → on-chain breaker</span></div>
+    <div class="fact"><b>$0</b><span>for quest builders, no key</span></div>
+  </div>
+
+  <h2>Who it is for</h2>
+  <div class="grid2">
+    <div class="box"><b>Lending &amp; leverage</b>Pause new borrows or liquidations while a stock's DEX price has drifted from NAV after the US close, instead of liquidating on a number that the real market never printed.</div>
+    <div class="box"><b>DEXs &amp; trading UIs</b>Show "fair price", premium/discount and market-hours status next to the order box, and hold stop-losses that would fire on after-hours drift.</div>
+    <div class="box"><b>Vaults, indexes, launchpads</b>Gate rebalances and stock-paired launches on <code>isHealthy(asset)</code>. Every alert, trip and clear is an on-chain tx you can show an auditor.</div>
+    <div class="box"><b>AI agents</b>One call before a trade: is this price fair, is the market open, is the pool deep enough. Pay-per-call with x402 if you prefer no relationship at all.</div>
+  </div>
+
+  <h2>Endpoints (free, read-only)</h2>
+  <p class="lede" style="margin-top:0;font-size:14px">Base URL <code>https://stockguard.dev</code>. Please add <code>?client=&lt;your-app&gt;</code> (or header <code>X-StockGuard-Client</code>) so we can see which integrations depend on what, and tell you before anything changes.</p>
+
+  <div class="ep">
+    <h3><span class="m">GET</span>/api/board</h3>
+    <p>Every tracked stock in one response: NAV, DEX price, gap, grade, flags, market status, on-chain breaker state.</p>
+    <pre><button class="copy">copy</button>curl -s "https://stockguard.dev/api/board?client=your-app" | jq '.marketClosed, .rows[0]'</pre>
+  </div>
+
+  <div class="ep">
+    <h3><span class="m">GET</span>/api/assets/:symbol</h3>
+    <p>One stock with its last 24 h of NAV vs DEX and its on-chain events.</p>
+    <pre><button class="copy">copy</button>curl -s "https://stockguard.dev/api/assets/MSTRc?client=your-app" | jq '.row | {symbol, navUsd, dexUsd, premiumBps, grade, recommendedAction}'</pre>
+  </div>
+
+  <div class="ep">
+    <h3><span class="m">GET</span>/api/history/:symbol?hours=24</h3>
+    <p>Minute history for charts and backtests, up to 14 days.</p>
+    <pre><button class="copy">copy</button>curl -s "https://stockguard.dev/api/history/NVDAc?hours=48&amp;client=your-app"</pre>
+  </div>
+
+  <div class="ep">
+    <h3><span class="m">GET</span>/api/xl</h3>
+    <p>X Layer: verdict for every tokenized-stock pool (route OK, caution, do not route) with the measured $1k buy cost.</p>
+    <pre><button class="copy">copy</button>curl -s "https://stockguard.dev/api/xl?client=your-app"</pre>
+  </div>
+
+  <div class="ep">
+    <h3><span class="m">GET</span>/api/agent/risk?symbol=AAPLc <span style="color:var(--gold);font-weight:500">· x402</span></h3>
+    <p>The same row, paid per call in USDC with x402 (Base Sepolia testnet, $0.001). For agents that should not hold an API relationship. Description: <code>/api/agent</code>.</p>
+  </div>
+
+  <h2>Fields you will use</h2>
+  <div class="tablewrap">
+    <table>
+      <tr><th>Field</th><th>Meaning</th></tr>
+      <tr><td><code>navUsd</code></td><td>Reference value of one token from the issuer (Coinbase Tokenized Stocks API). Frozen while the US market is closed.</td></tr>
+      <tr><td><code>dexUsd</code></td><td>Price in the deepest Base DEX pool (<code>dexId</code>, <code>pairUrl</code>, <code>liquidityUsd</code>).</td></tr>
+      <tr><td><code>premiumBps</code></td><td>DEX vs NAV in basis points. +283 = the token trades 2.83 % above NAV.</td></tr>
+      <tr><td><code>grade</code> / <code>recommendedAction</code></td><td>Grade <code>A</code> / <code>B</code> / <code>C</code> / <code>CRITICAL</code> and an action: <code>SAFE_TO_MONITOR</code>, <code>CAUTION_SPREAD</code> or <code>TRIGGER_CIRCUIT_BREAKER</code>.</td></tr>
+      <tr><td><code>flags</code></td><td>Why the grade is what it is, e.g. <code>NAV_STALE_OVER_26H</code>, <code>DEX_LIQUIDITY_UNKNOWN</code>.</td></tr>
+      <tr><td><code>alertable</code></td><td>False when the numbers are not trustworthy enough to act on (reasons in <code>notAlertableReasons</code>).</td></tr>
+      <tr><td><code>marketClosed</code></td><td>NYSE closed right now, including holidays and 1 pm early closes.</td></tr>
+      <tr><td><code>onchain.breakerActive</code></td><td>Circuit breaker state in StockGuardRegistry (Base Sepolia).</td></tr>
+    </table>
+  </div>
+
+  <h2>On-chain: one line in your contract</h2>
+  <p class="lede" style="margin-top:0;font-size:14px">StockGuardRegistry on Base Sepolia <code>0xfBF0411b0F2b99680982e3dC69a83B5EF1fb44c4</code>. The breaker is tripped by a Reactive Network contract, not by our server.</p>
+  <pre><button class="copy">copy</button>interface IStockGuard { function isHealthy(address asset) external view returns (bool); }
+
+require(IStockGuard(STOCKGUARD).isHealthy(stockToken), "StockGuard: price not trustworthy right now");</pre>
+  <p class="lede" style="font-size:14px">Working example: <a href="https://sepolia.basescan.org/address/0xe7F8abb356debAD44462fcf1e0B597C4CFFfDA06">GuardedVault</a>, which refuses a deposit while the breaker is on.</p>
+
+  <h2>Terms, plainly</h2>
+  <ul style="color:var(--dim);font-size:14px">
+    <li>Free during the Base Stocks Maxxing quest. Fair use: 120 requests per minute per IP.</li>
+    <li>Read-only market-integrity data. Not trading or investment advice. Coinbase tokenized stocks are not offered to US persons.</li>
+    <li>Calling from a browser? Ask us to allow your origin (CORS). Server-side calls work as is.</li>
+    <li>Need a field, a webhook or a higher limit? Tell us: <a href="https://x.com/kailog_dev">@kailog_dev</a> on X or Telegram.</li>
+  </ul>
+
+  <footer>
+    <span>StockGuard · open source (MIT) · <a href="https://github.com/kailog-dev/stockguard">github.com/kailog-dev/stockguard</a></span>
+    <span id="usage"></span>
+  </footer>
+</div>
+<script>
+  document.querySelectorAll('.copy').forEach((b) => b.addEventListener('click', () => {
+    const text = b.parentElement.innerText.replace(/^copy\s*/, '');
+    navigator.clipboard?.writeText(text).then(() => { b.textContent = 'copied'; setTimeout(() => (b.textContent = 'copy'), 1200); });
+  }));
+  fetch('/api/health').then((r) => r.json()).then((h) => {
+    const el = document.getElementById('live');
+    if (h && h.ok) { el.className = 'live ok'; el.innerHTML = '<span class="dot"></span>API live · board updated ' + h.boardAgeSec + ' s ago'; }
+    else el.innerHTML = '<span class="dot"></span>API reachable, data is refreshing';
+  }).catch(() => { document.getElementById('live').textContent = ''; });
+</script>
+</body>
+</html>

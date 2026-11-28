@@ -75,7 +75,8 @@ export function loadConfig(): WorkerConfig {
       registry: registry ? (registry as `0x${string}`) : null,
       privateKey: pk ? (pk as `0x${string}`) : null,
       heartbeatSymbols: list('ONCHAIN_HEARTBEAT_SYMBOLS'),
-      heartbeatHours: num('ONCHAIN_HEARTBEAT_HOURS', 6, 1),
+      // 0.25 = every 15 min: needed while the Reactive watchdog (StockGuardSentinelV2) is on
+      heartbeatHours: num('ONCHAIN_HEARTBEAT_HOURS', 6, 0.25),
       autoClearBreaker: process.env.AUTO_CLEAR_BREAKER === 'true',
     },
   };

@@ -12,11 +12,13 @@
  *   POST /api/scan  { address }        "is this token an official Coinbase tokenized stock?"
  *   GET  /api/agent                    machine-readable description of the paid agent endpoint
  *   GET  /api/xl                       X Layer routing verdicts (apps/api/src/xl.ts)
+ *   GET  /api/usage?days=14            daily usage totals (traction, no personal data)
+ * Partners identify themselves with ?client=<name> or the X-StockGuard-Client header (counted per day).
  * Paid (agents, x402):
  *   GET  /api/agent/risk?symbol=AAPLc   same data as one board row, settled per call in USDC via x402
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { serve } from '@hono/node-server';
 import { Hono, type Context } from 'hono';
@@ -76,6 +78,12 @@ app.use('/api/*', async (c, next) => {
   await next();
 });
 
+// integrations: count successful GETs that carry a client name (after the handler ran)
+app.use('/api/*', async (c, next) => {
+  await next();
+  if (c.req.method === 'GET' && c.res.status < 400) countClient(c);
+});
+
 app.onError((err, c) => {
   if (err instanceof RiskInputError) return c.json({ error: err.message }, 400);
   console.error('[api]', err);
@@ -93,8 +101,11 @@ interface DayUsage {
   boardRequests: number;
   scans: number;
   agentPaid: number;
+  /** calls per self-identified integration (?client= / X-StockGuard-Client), e.g. { "orvyn": 412 } */
+  clients: Record<string, number>;
 }
-const usage = { startedAt: Date.now(), today: { day: '', visitors: 0, boardRequests: 0, scans: 0, agentPaid: 0 } as DayUsage };
+const usage = { startedAt: Date.now(), today: { day: '', visitors: 0, boardRequests: 0, scans: 0, agentPaid: 0, clients: {} } as DayUsage };
+const MAX_CLIENTS_PER_DAY = 100;
 const seen = new Set<string>();
 const SALT = crypto.randomUUID();
 let saveTimer: NodeJS.Timeout | null = null;
@@ -120,6 +131,7 @@ function rollDay(): DayUsage {
       boardRequests: Number(loaded.boardRequests) || 0,
       scans: Number(loaded.scans) || 0,
       agentPaid: Number(loaded.agentPaid) || 0,
+      clients: loaded.clients && typeof loaded.clients === 'object' ? { ...loaded.clients } : {},
     };
   }
   return usage.today;
@@ -130,7 +142,7 @@ function flushUsage() {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  const snap = { ...usage.today };
+  const snap = { ...usage.today, clients: { ...usage.today.clients } };
   if (!snap.day) return;
   try {
     mkdirSync(path.dirname(usageFile(snap.day)), { recursive: true });
@@ -153,6 +165,16 @@ function bump(field: 'boardRequests' | 'scans' | 'agentPaid', c?: Context) {
   // paid calls are the most valuable number: write immediately; everything else within 5 s
   if (field === 'agentPaid') flushUsage();
   else if (!saveTimer) saveTimer = setTimeout(flushUsage, 5_000);
+}
+
+/** Counts a successful data call from a self-identified integration. Names: 2-40 chars of a-z 0-9 . _ - */
+function countClient(c: Context) {
+  const raw = (c.req.query('client') ?? c.req.header('x-stockguard-client') ?? '').trim().toLowerCase();
+  if (!/^[a-z0-9._-]{2,40}$/.test(raw)) return;
+  const t = rollDay();
+  if (!(raw in t.clients) && Object.keys(t.clients).length >= MAX_CLIENTS_PER_DAY) return;
+  t.clients[raw] = (t.clients[raw] ?? 0) + 1;
+  if (!saveTimer) saveTimer = setTimeout(flushUsage, 5_000);
 }
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
@@ -210,7 +232,10 @@ app.get('/api/health', async (c) => {
     boardAgeSec: age,
     x402: x402Enabled ? { network: X402_NETWORK, price: X402_PRICE } : null,
     onchain: process.env.STOCKGUARD_REGISTRY_ADDRESS ? { chainId: BASE_SEPOLIA_ID, registry: process.env.STOCKGUARD_REGISTRY_ADDRESS } : null,
-    usage: { startedAt: usage.startedAt, today: rollDay() },
+    usage: (() => {
+      const { clients, ...today } = rollDay(); // partner names stay private
+      return { startedAt: usage.startedAt, today: { ...today, integrations: Object.keys(clients).length } };
+    })(),
   });
 });
 
@@ -319,6 +344,40 @@ app.get('/api/agent/risk', async (c) => {
   bump('agentPaid', c);
   const payload = { row, generatedAt: board.generatedAt, marketClosed: board.marketClosed };
   return c.json({ ...payload, reportHash: computeReportHash(payload), disclaimer: DISCLAIMER });
+});
+
+app.get('/api/usage', (c) => {
+  const days = Math.min(Math.max(Number(c.req.query('days') ?? 14) || 14, 1), 90);
+  rollDay();
+  flushUsage();
+  let files: string[] = [];
+  try {
+    files = readdirSync(path.join(dataDir(), 'usage')).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().slice(-days);
+  } catch {
+    /* no usage yet */
+  }
+  const rows = files.map((f) => {
+    let d: Partial<DayUsage> = {};
+    try {
+      d = JSON.parse(readFileSync(path.join(dataDir(), 'usage', f), 'utf8')) as Partial<DayUsage>;
+    } catch {
+      /* unreadable day */
+    }
+    const clients = d.clients && typeof d.clients === 'object' ? d.clients : {};
+    return {
+      day: f.slice(0, 10),
+      visitors: Number(d.visitors) || 0,
+      boardRequests: Number(d.boardRequests) || 0,
+      scans: Number(d.scans) || 0,
+      agentPaid: Number(d.agentPaid) || 0,
+      integrations: Object.keys(clients).length,
+      integrationCalls: Object.values(clients).reduce((a, b) => a + (Number(b) || 0), 0),
+    };
+  });
+  return c.json({
+    days: rows,
+    note: 'Visitors are counted with a salted hash of IP + user agent (no raw IPs stored). Integrations are callers that send ?client= or X-StockGuard-Client; names are not published.',
+  });
 });
 
 registerXl(app);
