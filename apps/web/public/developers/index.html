@@ -93,7 +93,7 @@
   <div class="ep">
     <h3><span class="m">GET</span>/api/assets/:symbol</h3>
     <p>One stock with its last 24 h of NAV vs DEX and its on-chain events.</p>
-    <pre><button class="copy">copy</button>curl -s "https://stockguard.dev/api/assets/MSTRc?client=your-app" | jq '.row | {symbol, navUsd, dexUsd, premiumBps, grade, recommendedAction}'</pre>
+    <pre><button class="copy">copy</button>curl -s "https://stockguard.dev/api/assets/MSTRc?client=your-app" | jq '.row.premiumBps'</pre>
   </div>
 
   <div class="ep">
