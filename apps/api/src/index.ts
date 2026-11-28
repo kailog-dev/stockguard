@@ -8,6 +8,7 @@
  *   GET  /api/assets/:symbol           one row + 24h history + on-chain events
  *   GET  /api/history/:symbol?hours=24
  *   GET  /api/onchain                  Base Sepolia mirror log (reports, drills, breaker callbacks)
+ *   GET  /api/sentinel                 Reactive sentinel health on Lasna: balance, debt, watchdog state, days left
  *   GET  /api/alerts                   hash-chained alert log + chain verification
  *   POST /api/scan  { address }        "is this token an official Coinbase tokenized stock?"
  *   GET  /api/agent                    machine-readable description of the paid agent endpoint
@@ -41,6 +42,7 @@ import {
   readBoard,
   readHistory,
   readOnchainLog,
+  readSentinelState,
   REACTIVE_CALLBACK_PROXY,
   RiskInputError,
   verifyAuditChain,
@@ -276,6 +278,13 @@ app.get('/api/onchain', async (c) =>
     events: (await readOnchainLog()).slice(-100).reverse(),
   }),
 );
+
+app.get('/api/sentinel', async (c) => {
+  const s = await readSentinelState();
+  if (!s) return c.json({ sentinel: null, note: 'Worker has not checked the Reactive sentinel yet.' });
+  const { samples, ...rest } = s; // keep the payload small; samples only feed the burn rate
+  return c.json({ sentinel: { ...rest, ageSec: Math.round((Date.now() - s.updatedAt) / 1000), samples: samples.length } });
+});
 
 app.get('/api/alerts', async (c) => {
   const limit = Math.min(Math.max(Number(c.req.query('limit') ?? 50) || 50, 1), 500);

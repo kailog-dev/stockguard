@@ -1,4 +1,4 @@
-import type { AssetDetail, Board, OnchainInfo, ScanResult } from './types';
+import type { AssetDetail, Board, OnchainInfo, ScanResult, SentinelInfo } from './types';
 
 const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
 
@@ -12,6 +12,7 @@ async function get<T>(path: string): Promise<T> {
 export const fetchBoard = () => get<Board>('/api/board');
 export const fetchAsset = (symbol: string) => get<AssetDetail>(`/api/assets/${encodeURIComponent(symbol)}`);
 export const fetchOnchain = () => get<OnchainInfo>('/api/onchain');
+export const fetchSentinel = () => get<{ sentinel: SentinelInfo | null }>('/api/sentinel').then((r) => r.sentinel);
 export const fetchAgentInfo = () => get<{ status: string; payment: { network: string; price: string } | null }>('/api/agent');
 
 export async function scanAddress(address: string): Promise<ScanResult> {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { apiUrl, fetchAgentInfo, fetchAsset, fetchBoard, fetchOnchain, scanAddress } from './lib/api';
+import { apiUrl, fetchAgentInfo, fetchAsset, fetchBoard, fetchOnchain, fetchSentinel, scanAddress } from './lib/api';
 import { attestConfig, publishAttestation, rowReportHash, toE8 } from './lib/attest';
-import type { AssetDetail, Board, BoardRow, OnchainEvent, OnchainInfo, ScanResult } from './lib/types';
+import type { AssetDetail, Board, BoardRow, OnchainEvent, OnchainInfo, ScanResult, SentinelInfo } from './lib/types';
 
 const TELEGRAM_URL = import.meta.env.VITE_TELEGRAM_URL;
 const X_URL = import.meta.env.VITE_X_URL;
@@ -265,6 +265,59 @@ function AssetPanel({ symbol, board, onClose }: { symbol: string; board: Board; 
 }
 
 // ------------------------------------------------------------------ token checker
+function SentinelStatus({ s, symbolOf }: { s: SentinelInfo; symbolOf: (a: string) => string }) {
+  const stale = s.ageSec > 30 * 60;
+  const w = s.watchdog;
+  const chip =
+    s.status === 'DEBT'
+      ? ['IN DEBT', 'bg-down/15 text-down']
+      : stale
+        ? ['STALE', 'bg-warn/15 text-warn']
+        : s.status === 'LOW'
+          ? ['LOW BALANCE', 'bg-warn/15 text-warn']
+          : ['LIVE', 'bg-up/15 text-up'];
+  const tickTone = w && w.silentTicks >= w.maxSilentTicks - 1 ? 'text-warn' : 'text-up';
+  return (
+    <div className="mt-3 rounded-lg border border-line p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${chip[1]}`}>{chip[0]}</span>
+        <span className="font-medium">Reactive sentinel{w ? ' + watchdog' : ''}</span>
+        <span className="text-xs text-muted">checked {ago(s.updatedAt)}</span>
+      </div>
+      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs md:grid-cols-4">
+        {w && (
+          <>
+            <div>
+              <dt className="text-muted">Watchdog</dt>
+              <dd className={w.enabled ? 'text-up' : 'text-muted'}>{w.enabled ? 'on' : 'off'}</dd>
+            </div>
+            <div title={`Reactive Cron ticks since the last report. At ${w.maxSilentTicks} the sentinel trips every watched breaker by itself.`}>
+              <dt className="text-muted">Silent ticks</dt>
+              <dd className={`tnum ${tickTone}`}>
+                {w.silentTicks} / {w.maxSilentTicks}
+                {w.silenceFired ? ' · fired' : ''}
+              </dd>
+            </div>
+          </>
+        )}
+        <div>
+          <dt className="text-muted">Balance</dt>
+          <dd className="tnum">{s.balance.toFixed(2)} lREACT</dd>
+        </div>
+        <div>
+          <dt className="text-muted">Runway</dt>
+          <dd className="tnum">{s.daysLeft !== null ? `~${s.daysLeft.toFixed(1)} days` : 'measuring…'}</dd>
+        </div>
+      </dl>
+      {w && (
+        <p className="mt-2 text-xs text-muted">
+          {w.cron} · watching {w.watched.map(symbolOf).join(', ')}. If our server stops reporting, Reactive trips the breaker on its own (fail closed).
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Checker({ samples, onOpen }: { samples: { label: string; address: string }[]; onOpen: (symbol: string) => void }) {
   const [addr, setAddr] = useState('');
   const [res, setRes] = useState<ScanResult | null>(null);
@@ -342,6 +395,7 @@ export default function App() {
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [onchain, setOnchain] = useState<OnchainInfo | null>(null);
+  const [sentinel, setSentinel] = useState<SentinelInfo | null>(null);
   const [agent, setAgent] = useState<{ status: string; payment: { network: string; price: string } | null } | null>(null);
   const [open, setOpen] = useState<string | null>(() => decodeURIComponent(window.location.hash.slice(1)) || null);
   const [query, setQuery] = useState('');
@@ -357,6 +411,7 @@ export default function App() {
       setError(e instanceof Error ? e.message : 'API unreachable');
     }
     fetchOnchain().then(setOnchain).catch(() => undefined);
+    fetchSentinel().then(setSentinel).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -538,8 +593,15 @@ export default function App() {
           <h2 className="text-lg font-semibold">Circuit breaker (Reactive Network)</h2>
           <p className="mt-1 text-sm text-muted">
             A confirmed depeg is reported to our registry on Base Sepolia. A Reactive contract on Lasna sees the event and calls the
-            breaker back on Base — no keeper bot in the loop.
+            breaker back on Base — no keeper bot in the loop. It also counts Reactive Cron ticks: if our reports stop, it trips the
+            breaker without us.
           </p>
+          {sentinel && (
+            <SentinelStatus
+              s={sentinel}
+              symbolOf={(a) => board?.rows.find((r) => r.address.toLowerCase() === a.toLowerCase())?.symbol ?? short(a)}
+            />
+          )}
           {onchain?.registry ? (
             <>
               <ul className="mt-3 text-sm">

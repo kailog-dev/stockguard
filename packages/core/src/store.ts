@@ -124,3 +124,32 @@ export async function appendOnchainEvent(e: OnchainEvent): Promise<void> {
   all.push(e);
   await writeJsonAtomic(onchainFile(), all.slice(-500));
 }
+
+// ---- Reactive sentinel health (written by the worker, served by the API) ----------------------
+export interface SentinelSample {
+  t: number;
+  balance: number;
+}
+export interface SentinelState {
+  updatedAt: number;
+  address: `0x${string}`;
+  chainId: number;
+  balance: number; // lREACT
+  debt: number; // lREACT owed to the system contract; > 0 means the sentinel receives nothing
+  watchdog: null | {
+    enabled: boolean;
+    maxSilentTicks: number;
+    silentTicks: number;
+    silenceFired: boolean;
+    cron: string;
+    watched: `0x${string}`[];
+  };
+  burnPerDay: number | null; // lREACT per day, from recent samples (top-ups excluded)
+  daysLeft: number | null;
+  status: 'OK' | 'LOW' | 'DEBT';
+  samples: SentinelSample[];
+}
+
+const sentinelFile = () => path.join(dataDir(), 'sentinel.json');
+export const readSentinelState = () => readJson<SentinelState | null>(sentinelFile(), null);
+export const writeSentinelState = (s: SentinelState) => writeJsonAtomic(sentinelFile(), s);

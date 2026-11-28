@@ -83,3 +83,16 @@ export interface ScanResult {
   result?: { depegBps: number; grade: RiskGrade; flags: string[] };
   error?: string;
 }
+
+export interface SentinelInfo {
+  updatedAt: number;
+  ageSec: number;
+  address: string;
+  chainId: number;
+  balance: number;
+  debt: number;
+  watchdog: null | { enabled: boolean; maxSilentTicks: number; silentTicks: number; silenceFired: boolean; cron: string; watched: string[] };
+  burnPerDay: number | null;
+  daysLeft: number | null;
+  status: 'OK' | 'LOW' | 'DEBT';
+}

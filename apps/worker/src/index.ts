@@ -31,9 +31,11 @@ import { loadConfig } from './config.js';
 import { formatAlert, pct } from './format.js';
 import { checkTelegram, sendTelegram } from './telegram.js';
 import { createMirror } from './onchain.js';
+import { createSentinelWatch } from './sentinel-watch.js';
 
 const cfg = loadConfig();
 const mirror = createMirror(cfg.onchain);
+const sentinelWatch = createSentinelWatch(cfg);
 const once = process.argv.includes('--once');
 const lastHeartbeat = new Map<string, number>();
 
@@ -130,6 +132,7 @@ async function tick(): Promise<BoardSnapshot> {
     for (const e of events) await handleEvent(e, board);
   }
   await heartbeats(board);
+  await sentinelWatch?.maybeCheck();
   return board;
 }
 
