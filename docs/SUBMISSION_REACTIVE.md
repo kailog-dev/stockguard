@@ -10,6 +10,10 @@ the Reactive contract is the only thing between the alert and the breaker. No ke
 **Measured:** origin report → breaker in **2 s median, 2 s max** over a 5-round drill series (8 blocks median on Base Sepolia);
 every transaction is linked below.
 
+**And if our server dies:** the v2 sentinel also listens to Reactive Cron. When no report arrives for 3 Cron1000 ticks it
+trips the breaker by itself (fail closed). Watchdog drill: worker stopped → breaker tripped on both watched assets and a
+vault deposit was refused, with no server involved.
+
 ## Problem
 
 Coinbase tokenized stocks on Base trade around the clock, but their Chainlink NAV only moves during US market hours.
@@ -32,15 +36,24 @@ need a "stop" signal that arrives in seconds and that they can read on-chain.
 Without Reactive, step 3–4 would be a server we run and you trust. With Reactive, the decision is a public contract and
 the breaker trips even if our worker goes offline after reporting.
 
+v2 closes the remaining gap: a dead reporter used to look like a calm market (`isHealthy` stays true while the data goes
+stale). `StockGuardSentinelV2` counts Reactive Cron ticks on Lasna and resets the count on every `MarketReported` from
+the registry. After `maxSilentTicks` ticks with no report it requests a breaker callback for every watched asset. So the
+"stop" signal no longer depends on our server being alive, which is exactly the part a keeper bot cannot give you.
+
 ## Deployed contracts
 
 | Contract | Chain | Address |
 | --- | --- | --- |
 | StockGuardRegistry | Base Sepolia (84532) | [`0xfBF0411b0F2b99680982e3dC69a83B5EF1fb44c4`](https://sepolia.basescan.org/address/0xfBF0411b0F2b99680982e3dC69a83B5EF1fb44c4) |
-| DepegSentinelRSC | Reactive Lasna (5318007) | [`0xdF847EF0e8454362EaB6F5F4c2b0E235580739DE`](https://lasna.reactscan.net/address/0xdF847EF0e8454362EaB6F5F4c2b0E235580739DE) |
+| **StockGuardSentinelV2** (active: depeg + watchdog) | Reactive Lasna (5318007) | [`0x7e663F6E50EdDF4743228bCBDb621dB722f95C72`](https://lasna.reactscan.net/address/0x7e663F6E50EdDF4743228bCBDb621dB722f95C72) · [source, Exact Match](https://repo.sourcify.dev/5318007/0x7e663F6E50EdDF4743228bCBDb621dB722f95C72) |
+| DepegSentinelRSC (v1, retired Nov 28; used for the depeg drills below) | Reactive Lasna (5318007) | [`0xdF847EF0e8454362EaB6F5F4c2b0E235580739DE`](https://lasna.reactscan.net/address/0xdF847EF0e8454362EaB6F5F4c2b0E235580739DE) |
 | GuardedVault (example consumer) | Base Sepolia (84532) | [`0xe7F8abb356debAD44462fcf1e0B597C4CFFfDA06`](https://sepolia.basescan.org/address/0xe7F8abb356debAD44462fcf1e0B597C4CFFfDA06) |
 
-Both contracts are source-verified on Sourcify (Base Sepolia 84532, Lasna 5318007).
+All contracts are source-verified on Sourcify (Base Sepolia 84532, Lasna 5318007). The registry accepts exactly one
+reactive sender; it was switched from v1 to v2 with `setReactiveSender`
+([`0x9568448b…2395`](https://sepolia.basescan.org/tx/0x9568448bf7efaddde5e83c8cbac68d6b0cf598a80e268c26383917cc171b2395)),
+so v1 can no longer touch the registry.
 
 ## Full loop transaction hashes (fire drill — synthetic price on testnet)
 
@@ -147,6 +160,40 @@ GuardedVault only keeps a ledger, no tokens move.
 Reproduce: `cd apps/worker && npx tsx --env-file-if-exists=../../.env src/vault-drill.ts --vault 0xe7F8abb356debAD44462fcf1e0B597C4CFFfDA06 --symbol AAPLc --bps 350`
 (results in `.data/vault-drills.jsonl`).
 
+## Reporter goes silent: Reactive fails closed (watchdog drill, Nov 28 UTC)
+
+Setup: v2 watches AAPLc and MSTRc, Cron1000 (about every 17 min), `maxSilentTicks = 3`. We stopped the worker
+(`pm2 stop sg-worker`) and did nothing else. No synthetic price, no manual call: the only inputs were Reactive's own
+Cron ticks and the absence of reports.
+
+| Step | Chain | Tx |
+| --- | --- | --- |
+| Last report before the silence | Base Sepolia | [`0x3151d292…0e16`](https://sepolia.basescan.org/tx/0x3151d292ae8aa9ba2bb3e4f69e70156a079db46a12e23cc26e0c4cb2c1cc0e16) |
+| `WatchdogFired` (no report for 3 ticks) | Reactive Lasna | [`0xb01d3695…ca80`](https://lasna.reactscan.net/tx/0xb01d3695e14d60a951043a0bd8ff172248aeb6cbbac6574108327460d0f4ca80) |
+| Breaker tripped, AAPLc (`depegBps` 0) | Base Sepolia | [`0x76994a05…81b8`](https://sepolia.basescan.org/tx/0x76994a0521c95f120a565c4412989c2fcc55b012f4eba10994db3894246181b8) |
+| Breaker tripped, MSTRc | Base Sepolia | [`0x7ea9eb78…2034`](https://sepolia.basescan.org/tx/0x7ea9eb7858022867a394e30fe4f98a0caea85f514cf86c15b0b73cf5aeb72034) |
+| GuardedVault deposit **refused** | Base Sepolia | [`0xc587c201…2bee`](https://sepolia.basescan.org/tx/0xc587c201aa999526139ed89863e72724699b689fa1d980ad4c22ad6e43b02bee) |
+| Restore AAPLc: real-price report + clear | Base Sepolia | [`0x1949b0b2…5cde`](https://sepolia.basescan.org/tx/0x1949b0b25d6956e1f8a64d0afd537e58e1f8ec30c461bea21eb3b34ad84b5cde) · [`0xb6326605…90f0`](https://sepolia.basescan.org/tx/0xb6326605cf65ac9a2309de2c7bb7b701b1a5b1162027dcfccb4a979e90c290f0) |
+| Restore MSTRc: real-price report + clear | Base Sepolia | [`0x07adb993…f97e`](https://sepolia.basescan.org/tx/0x07adb993a7276996527369f22dc0f55e3dd81e099ddb009321481636abd8f97e) · [`0x4722766e…3901`](https://sepolia.basescan.org/tx/0x4722766eafe31a3b629aa5b93aced5d6d8455cfc70808bf6117dfa9496893901) |
+
+**Silence → breaker: 50 min 43 s** (Base Sepolia block timestamps). This is by design, not a delay: 3 ticks of about
+17 min means between about 34 and 51 min depending on where in the tick cycle the last report landed, and this run was near
+the upper end. A tighter bound is one owner call away (`setWatchdog(true, CRON100_TOPIC_0, n)`, about 2 min per tick) at a
+higher lREACT cost. Depeg alerts still trip in about 2 s; the watchdog is the backstop for a dead reporter, not the fast path.
+
+It also fired once unplanned, which is the better test. After the drill restored both assets we left the worker stopped
+for about 90 minutes by mistake. The watchdog re-armed on the restore reports and tripped both breakers again, with
+nobody watching. We found them tripped and cleared them
+([`0x57556eba…9709`](https://sepolia.basescan.org/tx/0x57556eba84b223e9ecfeefd8088ba4e2e0c2c9e35f3ca0f92ab4dedd4e9e9709),
+[`0x7a84b389…c492`](https://sepolia.basescan.org/tx/0x7a84b389590b48e6f8556808f90bde83cb1dd672475ae0de3e51ad231c72c492)).
+
+Cost: Cron ticks are billed even when `react()` does nothing. v2 is funded on Lasna and topped up as needed; the watchdog
+can be switched off with one owner call (`setWatchdog(false, …)`) without touching the depeg path.
+
+Reproduce: `pm2 stop sg-worker`, then `cd apps/worker && npx tsx --env-file-if-exists=../../.env src/watchdog-drill.ts --vault 0xe7F8abb356debAD44462fcf1e0B597C4CFFfDA06`
+(waits for the trip, checks `depegBps` 0, tries a vault deposit, restores and clears; results in `.data/watchdog-drills.jsonl`).
+Start the worker again afterwards.
+
 ## Reproduce it
 
 - Deploy all three contracts from scratch: [`docs/DEPLOY.md`](DEPLOY.md) (burner wallet, faucets, `forge create` for the registry and the sentinel, `npm run onchain:setup`, about 30 minutes).
@@ -156,7 +203,8 @@ Reproduce: `cd apps/worker && npx tsx --env-file-if-exists=../../.env src/vault-
 
 ## Tests
 
-`cd contracts && forge test` — 38 tests, including an end-to-end test of report → react → callback → breaker, foreign-RSC
+`cd contracts && forge test` — 52 tests, including 14 for the v2 watchdog (tick counting, one trip per silence, re-arm on
+report, wrong Cron source ignored, enable/disable re-subscribes, old v1 sender rejected by the registry), and an end-to-end test of report → react → callback → breaker, foreign-RSC
 rejection, cooldown, callback-debt payment, and GuardedVault (accepts when healthy, refuses when tripped, fails closed
 when the registry cannot be read).
 

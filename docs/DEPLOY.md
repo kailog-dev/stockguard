@@ -31,7 +31,7 @@ Never use a wallet that holds real funds. The same burner is owner, reporter and
 ## 1. Test
 
 ```bash
-cd contracts && forge test        # 33 tests must pass
+cd contracts && forge test        # 52 tests must pass
 ```
 
 ## 2. Registry on Base Sepolia
@@ -84,6 +84,35 @@ If a callback ever shows `CallbackFailure`, raise it without redeploying:
 ```bash
 cast send <SENTINEL> "setCallbackGasLimit(uint64)" 1500000 --rpc-url https://lasna-rpc.rnk.dev/ --account stockguard-deployer
 ```
+
+## 3b. Sentinel v2 with the watchdog (replaces v1)
+
+v2 does everything v1 does and also fails closed when the reporter goes silent. Extra constructor arguments: the watched
+assets, the Cron topic (Cron1000 ≈ 17 min, Cron100 ≈ 2 min) and how many silent ticks to allow (≥ 2).
+
+**Turn on heartbeats first** (`ONCHAIN_HEARTBEAT_HOURS=0.25` in `.env`, restart the worker). Otherwise a calm market sends
+no reports and the watchdog trips a healthy asset.
+
+```bash
+forge create src/StockGuardSentinelV2.sol:StockGuardSentinelV2 \
+  --rpc-url https://lasna-rpc.rnk.dev/ --account stockguard-deployer --broadcast --value 5ether \
+  --constructor-args 84532 84532 <REGISTRY> 200 "[<ASSET1>,<ASSET2>]" \
+  0xe20b31294d84c3661ddc8f423abb9c70310d0cf172aa2714ead78029b325e3f4 3
+
+cast send <REGISTRY> "setReactiveSender(address)" <V2> --rpc-url https://sepolia.base.org --account stockguard-deployer
+forge verify-contract --verifier sourcify --chain-id 5318007 <V2> src/StockGuardSentinelV2.sol:StockGuardSentinelV2
+```
+
+Set `STOCKGUARD_RSC_ADDRESS=<V2>` and restart worker and API. Withdraw what is left in v1 with its owner `withdraw`.
+
+Budget: Cron ticks are billed even when nothing happens. Check `cast balance <V2> --rpc-url https://lasna-rpc.rnk.dev/ --ether`
+daily and top up with `cast send <V2> --value 2ether …`. More lREACT: send Ethereum Sepolia ETH (e.g. from the Google Cloud
+Web3 faucet) to `0x9b9BB25f1A81078C544C829c5EB7822d747Cf434` on Ethereum Sepolia; same 100 lREACT per ETH, same 5 ETH cap.
+Pause the watchdog without redeploying: `cast send <V2> "setWatchdog(bool,uint256,uint8)" false <CRON_TOPIC> 3 …`.
+
+Watchdog drill (about 35–55 min with Cron1000): `pm2 stop sg-worker`, then
+`cd apps/worker && npx tsx --env-file-if-exists=../../.env src/watchdog-drill.ts --vault <GuardedVault>`, then
+`pm2 start sg-worker` **right away**: a stopped worker keeps tripping the breaker, as designed.
 
 ## 4. Wire it up
 
