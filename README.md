@@ -4,7 +4,7 @@
 
 **Is your tokenized stock trading at its real price?**
 
-**Live board:** https://stockguard.dev · **Demo (2:51):** https://youtu.be/vCOzmeiQNus · **Alerts:** https://t.me/stockguard_live
+**Live board:** https://stockguard.dev · **Demo (2:51):** https://youtu.be/vCOzmeiQNus · **Watchdog drill (1:03):** https://youtu.be/FVRd9YFdoyE · **Alerts:** https://t.me/stockguard_live
 
 Coinbase tokenized stocks on Base trade 24/7 on DEXs, but their reference value (NAV) comes from a Chainlink feed that
 only moves while the US market is open. Outside those hours, on thin pools, or during corporate actions, the DEX price can

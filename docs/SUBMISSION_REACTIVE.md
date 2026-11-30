@@ -212,4 +212,5 @@ when the registry cannot be read).
 
 - Repo: https://github.com/kailog-dev/stockguard (public, MIT)
 - Demo video (2:51): https://youtu.be/vCOzmeiQNus
+- Watchdog drill video (1:03): https://youtu.be/FVRd9YFdoyE (X post: https://x.com/kailog_dev/status/2127265110276403341)
 - Live board: https://stockguard.dev
