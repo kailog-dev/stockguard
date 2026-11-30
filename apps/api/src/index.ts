@@ -258,6 +258,7 @@ app.get('/api/assets/:symbol', async (c) => {
   return c.json({
     row,
     generatedAt: board.generatedAt,
+    marketClosed: board.marketClosed,
     history,
     onchain: onchain.filter((e) => e.symbol === row.symbol).slice(-20).reverse(),
     disclaimer: DISCLAIMER,
