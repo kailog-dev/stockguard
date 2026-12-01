@@ -140,8 +140,8 @@ function Chip({ children, tone = 'muted' }: { children: ReactNode; tone?: 'up' |
 }
 
 /** Shape + text, never color alone (colorblind-safe). */
-function GradeBadge({ g }: { g: BoardRow['grade'] }) {
-  if (!g) return <Chip>– no pool</Chip>;
+function GradeBadge({ g, status }: { g: BoardRow['grade']; status?: BoardRow['status'] }) {
+  if (!g) return <Chip>{status === 'NO_NAV' ? '– no NAV' : '– no pool'}</Chip>;
   if (g === 'A') return <Chip tone="up">✓ A</Chip>;
   if (g === 'B') return <Chip tone="warn">▲ B</Chip>;
   if (g === 'C') return <Chip tone="down">● C</Chip>;
@@ -546,9 +546,14 @@ export default function App() {
     return (board?.rows ?? []).filter(
       (r) =>
         (!q || r.symbol.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)) &&
-        (!quotedOnly || r.dexUsd !== null) &&
+        (!quotedOnly || r.status === 'OK') &&
         (!onlyFlagged || Math.abs(r.premiumBps ?? 0) >= 50),
-    );
+    ).sort((a, b) => {
+      const ka = a.status === 'OK' ? 0 : 1, kb = b.status === 'OK' ? 0 : 1;
+      if (ka !== kb) return ka - kb;
+      if (ka === 0) return Math.abs(b.premiumBps ?? 0) - Math.abs(a.premiumBps ?? 0) || a.symbol.localeCompare(b.symbol);
+      return a.symbol.localeCompare(b.symbol);
+    });
   }, [board, query, onlyFlagged, quotedOnly]);
 
   const breakerEvents = (onchain?.events ?? [])
@@ -644,7 +649,7 @@ export default function App() {
             <Chip>Read-only · no trading</Chip>
           </div>
           <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Stat label="Coverage on Base" sub={board ? <><b className="text-txt tnum">{board.summary.quoted}</b> with live DEX pools</> : undefined}>
+            <Stat label="Coverage on Base" sub={board ? <><b className="text-txt tnum">{board.summary.quoted}</b> with NAV + a live DEX price</> : undefined}>
               {board ? board.summary.total : '—'} <span className="text-sm font-normal text-muted">listed</span>
             </Stat>
             <Stat
@@ -673,11 +678,11 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
               <div>
                 <h2 className="text-lg font-semibold">NAV vs DEX — live board</h2>
-                <p className="text-xs text-muted tnum">{board.summary.total} listed · {board.summary.quoted} with live DEX pools · click a row for the 24h chart</p>
+                <p className="text-xs text-muted tnum">{board.summary.total} listed · {board.summary.quoted} comparable (NAV + DEX) · click a row for the 24h chart</p>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <label className="flex items-center gap-1.5 text-muted">
-                  <input type="checkbox" className="accent-[#F5C451]" checked={quotedOnly} onChange={(e) => setQuotedOnly(e.target.checked)} /> with a DEX pool
+                  <input type="checkbox" className="accent-[#F5C451]" checked={quotedOnly} onChange={(e) => setQuotedOnly(e.target.checked)} /> comparable only
                 </label>
                 <label className="flex items-center gap-1.5 text-muted">
                   <input type="checkbox" className="accent-[#F5C451]" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} /> gaps ≥ 0.5%
@@ -708,7 +713,7 @@ export default function App() {
                       <td className="px-4 py-2.5 text-right tnum">{usd(r.navUsd)}</td>
                       <td className="px-4 py-2.5 text-right tnum">{usd(r.dexUsd)}</td>
                       <td className={`px-4 py-2.5 text-right tnum ${premiumClass(r.premiumBps)}`}>{pct(r.premiumBps)}</td>
-                      <td className="px-4 py-2.5"><GradeBadge g={r.grade} /></td>
+                      <td className="px-4 py-2.5"><GradeBadge g={r.grade} status={r.status} /></td>
                       <td className="px-4 py-2.5 text-right tnum">{compact(r.liquidityUsd)}</td>
                       <td className="px-4 py-2.5"><BreakerCell row={r} /></td>
                       <td className="px-4 py-2.5 text-xs text-muted">
@@ -731,7 +736,7 @@ export default function App() {
                     </span>
                     <span className="flex shrink-0 items-center gap-2">
                       <span className={`text-sm tnum ${premiumClass(r.premiumBps)}`}>{pct(r.premiumBps)}</span>
-                      <GradeBadge g={r.grade} />
+                      <GradeBadge g={r.grade} status={r.status} />
                       {r.onchain?.breakerActive && <Chip tone="down">× breaker</Chip>}
                     </span>
                   </button>
@@ -750,7 +755,7 @@ export default function App() {
                   </>
                 ) : quotedOnly ? (
                   <>
-                    No token with a DEX pool matches.
+                    No comparable token matches.
                     <button onClick={() => setQuotedOnly(false)} className="ml-2 font-semibold text-accent underline">Search all {board.summary.total} tokens</button>
                   </>
                 ) : (
@@ -853,7 +858,7 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold">For developers &amp; agents</h2>
               {agent?.payment ? (
-                <Chip tone="up">✓ x402 live · {agent.payment.price} · {agent.payment.network}</Chip>
+                <Chip tone="up">✓ x402 live · {agent.payment.price} · {agent.payment.network === 'eip155:84532' ? 'Base Sepolia' : agent.payment.network === 'eip155:8453' ? 'Base' : agent.payment.network}</Chip>
               ) : (
                 <Chip>{agent ? agent.status : '…'}</Chip>
               )}
