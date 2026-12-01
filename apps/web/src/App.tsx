@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { apiUrl, fetchAgentInfo, fetchAsset, fetchBoard, fetchOnchain, fetchSentinel, scanAddress } from './lib/api';
 import { attestConfig, publishAttestation, rowReportHash, toE8 } from './lib/attest';
 import type { AssetDetail, Board, BoardRow, OnchainEvent, OnchainInfo, ScanResult, SentinelInfo } from './lib/types';
 
-const TELEGRAM_URL = import.meta.env.VITE_TELEGRAM_URL;
-const X_URL = import.meta.env.VITE_X_URL;
+const TELEGRAM_URL = import.meta.env.VITE_TELEGRAM_URL || 'https://t.me/stockguard_live';
+const X_URL = import.meta.env.VITE_X_URL || 'https://x.com/kailog_dev';
 const GITHUB_URL = 'https://github.com/kailog-dev/stockguard';
 const DEMO_URL = 'https://youtu.be/vCOzmeiQNus';
+const DRILL_VIDEO_URL = 'https://youtu.be/FVRd9YFdoyE';
+const WRITEUP_URL = 'https://github.com/kailog-dev/stockguard/blob/main/docs/SUBMISSION_REACTIVE.md';
+const BLAZE_URL = 'https://blazephoenix.xyz/learn/stockguard-nav-reference/';
 const REFRESH_MS = 30_000;
 const FAKE_ADDRESS = '0x000000000000000000000000000000000000dEaD';
+const REGISTRY = '0xfBF0411b0F2b99680982e3dC69a83B5EF1fb44c4';
+const SENTINEL_V2 = '0x7e663F6E50EdDF4743228bCBDb621dB722f95C72';
 
 // ------------------------------------------------------------------ formatting
 const usd = (n: number | null) =>
@@ -25,9 +30,11 @@ const agoShort = (t: number) => {
   const s = Math.max(0, Math.round((Date.now() - t) / 1000));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 172_800 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86_400)}d`;
 };
+const utcTime = (t: number) => new Date(t).toISOString().slice(11, 16) + ' UTC';
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const sepoliaTx = (h: string) => `https://sepolia.basescan.org/tx/${h}`;
 const sepoliaAddr = (a: string) => `https://sepolia.basescan.org/address/${a}`;
+const lasnaTx = (h: string) => `https://lasna.reactscan.net/tx/${h}`;
 const lasnaAddr = (a: string) => `https://lasna.reactscan.net/address/${a}`;
 const baseAddr = (a: string) => `https://basescan.org/address/${a}`;
 
@@ -52,21 +59,58 @@ const FLAG_TEXT: Record<string, string> = {
   NOT_IN_OFFICIAL_REGISTRY: 'Not in the official Coinbase list.',
 };
 
-// ------------------------------------------------------------------ small components
-function Card({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
-  return (
-    <div className="rounded-xl border border-line bg-panel p-4">
-      <div className="text-xs uppercase tracking-wide text-muted">{label}</div>
-      <div className={`mt-1 text-2xl font-semibold tnum ${tone ?? ''}`}>{value}</div>
-      {sub && <div className="mt-1 text-xs text-muted">{sub}</div>}
-    </div>
-  );
-}
+/** Real events and drills, all on testnet, all with public transactions (see docs/SUBMISSION_REACTIVE.md). */
+const INCIDENTS: {
+  symbol: string;
+  kind: 'REAL' | 'DRILL';
+  headline: string;
+  when: string;
+  text: string;
+  txs: { label: string; href: string; hash: string }[];
+}[] = [
+  {
+    symbol: 'MSTRc',
+    kind: 'REAL',
+    headline: '+2.30% after the US close (peak +2.83%)',
+    when: 'Nov 24 · 02:26 UTC · cleared after 27m',
+    text: 'NAV frozen, DEX price drifted. Alert posted, Reactive tripped the breaker, auto-cleared at +0.79%.',
+    txs: [
+      { label: 'Report', href: sepoliaTx('0xd723b10399e1114dfcda40fe688762fcff9f7f2fa83b36b9f8c0008276ade882'), hash: '0xd723b10399e1114dfcda40fe688762fcff9f7f2fa83b36b9f8c0008276ade882' },
+      { label: 'Reactive', href: lasnaTx('0x45ba993e7f5d4a661ba544d965a278e1fa66616137c9dca0f2c83601d9e3172b'), hash: '0x45ba993e7f5d4a661ba544d965a278e1fa66616137c9dca0f2c83601d9e3172b' },
+      { label: 'Breaker', href: sepoliaTx('0xfa64547bc2969e8afb716523a4876f1de5151725891c7392358fef03fc68d424'), hash: '0xfa64547bc2969e8afb716523a4876f1de5151725891c7392358fef03fc68d424' },
+    ],
+  },
+  {
+    symbol: 'MSTRc',
+    kind: 'REAL',
+    headline: '+2.41% during the US session',
+    when: 'Nov 23 · 17:43 UTC · cleared after 4m',
+    text: 'DEX $87.26 vs NAV $85.20 in a $98.1k pool. Breaker tripped about 4 s after the report, auto-cleared at +0.83%.',
+    txs: [
+      { label: 'Report', href: sepoliaTx('0x0469e2ea5ab6cd7eb9a69da23f3bf1773cc626cdcc54ef89b9d9fa74de60f6fb'), hash: '0x0469e2ea5ab6cd7eb9a69da23f3bf1773cc626cdcc54ef89b9d9fa74de60f6fb' },
+      { label: 'Reactive', href: lasnaTx('0xef62524eaa3bd45009f8de6c581425ee26567fe5eff61237a6bf83a920b5f732'), hash: '0xef62524eaa3bd45009f8de6c581425ee26567fe5eff61237a6bf83a920b5f732' },
+      { label: 'Breaker', href: sepoliaTx('0xb56ac62ddf5ddf793b04caa221e645a9d613fe5bfcd5389124125d44922daae4'), hash: '0xb56ac62ddf5ddf793b04caa221e645a9d613fe5bfcd5389124125d44922daae4' },
+    ],
+  },
+  {
+    symbol: 'AAPLc + MSTRc',
+    kind: 'DRILL',
+    headline: 'Watchdog: our server went silent',
+    when: 'Nov 28 · worker stopped on purpose',
+    text: 'No reports for 3 Reactive Cron ticks. The sentinel tripped both breakers by itself and a vault deposit was refused.',
+    txs: [
+      { label: 'Watchdog', href: lasnaTx('0xb01d3695e14d60a951043a0bd8ff172248aeb6cbbac6574108327460d0f4ca80'), hash: '0xb01d3695e14d60a951043a0bd8ff172248aeb6cbbac6574108327460d0f4ca80' },
+      { label: 'Breaker', href: sepoliaTx('0x76994a0521c95f120a565c4412989c2fcc55b012f4eba10994db3894246181b8'), hash: '0x76994a0521c95f120a565c4412989c2fcc55b012f4eba10994db3894246181b8' },
+      { label: 'Vault refused', href: sepoliaTx('0xc587c201aa999526139ed89863e72724699b689fa1d980ad4c22ad6e43b02bee'), hash: '0xc587c201aa999526139ed89863e72724699b689fa1d980ad4c22ad6e43b02bee' },
+    ],
+  },
+];
 
-function BrandMark() {
+// ------------------------------------------------------------------ small components
+function BrandMark({ size = 'h-9 w-9' }: { size?: string }) {
   return (
-    <svg viewBox="0 0 40 40" className="h-9 w-9 shrink-0" aria-hidden="true">
-      <rect x="0.5" y="0.5" width="39" height="39" rx="9" fill="#10141B" stroke="#262C36" />
+    <svg viewBox="0 0 40 40" className={`${size} shrink-0`} aria-hidden="true">
+      <rect x="0.5" y="0.5" width="39" height="39" rx="9" fill="#0B0F17" stroke="#1F2937" />
       <g transform="translate(4 4) scale(0.2667)">
         <path d="M60 14 L94 26 V54 C94 77 79 93 60 102 C41 93 26 77 26 54 V26 Z" fill="none" stroke="#F5C451" strokeWidth={7} strokeLinejoin="round" />
         <path d="M14 60 H40 L47 47 L55 73 L64 40 L71 60 H106" fill="none" stroke="#F5C451" strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
@@ -76,75 +120,103 @@ function BrandMark() {
   );
 }
 
-function GradeBadge({ g }: { g: BoardRow['grade'] }) {
-  if (!g) return <span className="text-muted">—</span>;
-  const cls = g === 'A' ? 'bg-up/15 text-up' : g === 'B' ? 'bg-warn/15 text-warn' : 'bg-down/15 text-down';
-  return <span className={`rounded px-2 py-0.5 text-xs font-semibold ${cls}`}>{g === 'CRITICAL' ? 'CRIT' : g}</span>;
+function Panel({ children, className = '', id }: { children: ReactNode; className?: string; id?: string }) {
+  return (
+    <section id={id} className={`rounded-xl border border-line bg-panel ${className}`}>
+      {children}
+    </section>
+  );
 }
 
-function BreakerBadge({ row }: { row: BoardRow }) {
-  if (!row.onchain) return null;
+function Chip({ children, tone = 'muted' }: { children: ReactNode; tone?: 'up' | 'down' | 'warn' | 'accent' | 'muted' }) {
+  const cls = {
+    up: 'border-up/30 bg-up/10 text-up',
+    down: 'border-down/40 bg-down/10 text-down',
+    warn: 'border-warn/40 bg-warn/10 text-warn',
+    accent: 'border-accent/40 bg-accent/10 text-accent',
+    muted: 'border-line bg-panel2 text-muted',
+  }[tone];
+  return <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 font-num text-[10px] font-semibold uppercase tracking-wide ${cls}`}>{children}</span>;
+}
+
+/** Shape + text, never color alone (colorblind-safe). */
+function GradeBadge({ g }: { g: BoardRow['grade'] }) {
+  if (!g) return <Chip>– no pool</Chip>;
+  if (g === 'A') return <Chip tone="up">✓ A</Chip>;
+  if (g === 'B') return <Chip tone="warn">▲ B</Chip>;
+  if (g === 'C') return <Chip tone="down">● C</Chip>;
+  return <Chip tone="down">× Critical</Chip>;
+}
+
+function BreakerCell({ row }: { row: BoardRow }) {
+  if (!row.onchain) return <span className="text-xs text-muted">—</span>;
   return row.onchain.breakerActive ? (
-    <span title="StockGuardRegistry.isHealthy() = false on Base Sepolia (tripped by the Reactive sentinel)" className="ml-2 rounded bg-down/15 px-1.5 py-0.5 text-[10px] font-semibold text-down">
-      BREAKER ON
+    <span title="StockGuardRegistry.isHealthy() = false on Base Sepolia">
+      <Chip tone="down">× ON</Chip>
     </span>
   ) : (
-    <span title="Registered in StockGuardRegistry on Base Sepolia; isHealthy() = true" className="ml-2 rounded bg-up/10 px-1.5 py-0.5 text-[10px] font-semibold text-up">
-      on-chain ✓
+    <span title="Registered in StockGuardRegistry on Base Sepolia; isHealthy() = true">
+      <Chip tone="up">✓ off</Chip>
     </span>
   );
 }
 
-function Sparkline({ points }: { points: { t: number; premiumBps: number | null }[] }) {
+function Stat({ label, children, sub, tone }: { label: ReactNode; children: ReactNode; sub?: ReactNode; tone?: 'alert' }) {
+  return (
+    <div className={`rounded-lg border p-4 ${tone === 'alert' ? 'border-down/40 bg-down/5' : 'border-line bg-bg'}`}>
+      <div className="flex items-center justify-between gap-2 text-[11px] font-medium uppercase tracking-wider text-muted">{label}</div>
+      <div className="mt-1.5 text-2xl font-bold tnum">{children}</div>
+      {sub && <div className="mt-1 text-xs text-muted">{sub}</div>}
+    </div>
+  );
+}
+
+function Sparkline({ points, closed }: { points: { t: number; premiumBps: number | null }[]; closed: boolean }) {
   const data = points.filter((p): p is { t: number; premiumBps: number } => p.premiumBps !== null);
   if (data.length < 2) return <div className="text-sm text-muted">Not enough history yet — it fills in as the worker runs.</div>;
-  const W = 560, H = 120, P = 6;
+  const W = 560, H = 140, P = 8;
   const t0 = data[0].t, t1 = data[data.length - 1].t;
   const max = Math.max(250, ...data.map((d) => Math.abs(d.premiumBps)));
   const x = (t: number) => P + ((t - t0) / Math.max(1, t1 - t0)) * (W - 2 * P);
   const y = (b: number) => H / 2 - (b / max) * (H / 2 - P);
   const path = data.map((d, i) => `${i ? 'L' : 'M'}${x(d.t).toFixed(1)},${y(d.premiumBps).toFixed(1)}`).join(' ');
+  const last = data[data.length - 1];
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Premium or discount versus NAV over the last 24 hours">
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Gap versus NAV over the last 24 hours">
       <line x1={P} x2={W - P} y1={H / 2} y2={H / 2} className="stroke-line" strokeDasharray="3 3" />
       {[200, -200].map((b) => (
-        <line key={b} x1={P} x2={W - P} y1={y(b)} y2={y(b)} className="stroke-down/40" strokeDasharray="2 4" />
+        <line key={b} x1={P} x2={W - P} y1={y(b)} y2={y(b)} className="stroke-down/50" strokeDasharray="2 4" />
       ))}
       <path d={path} fill="none" className="stroke-accent" strokeWidth={2} />
-      <text x={W - P} y={y(200) - 3} textAnchor="end" className="fill-muted text-[10px]">+2% alert line</text>
-      <text x={W - P} y={y(-200) + 11} textAnchor="end" className="fill-muted text-[10px]">−2% alert line</text>
+      <circle cx={x(last.t)} cy={y(last.premiumBps)} r={3.5} className="fill-accent" />
+      <text x={W - P} y={y(200) - 4} textAnchor="end" className="fill-muted text-[10px]">+2% alert line</text>
+      <text x={W - P} y={y(-200) - 4} textAnchor="end" className="fill-muted text-[10px]">−2% alert line</text>
+      <text x={P} y={H - 2} className="fill-muted text-[10px]">−24h</text>
+      <text x={W - P} y={H - 2} textAnchor="end" className="fill-muted text-[10px]">now{closed ? ' · US market closed' : ''}</text>
     </svg>
   );
 }
 
-const EVENT_PILL: Record<OnchainEvent['kind'], [string, string, string]> = {
-  BREAKER_TRIPPED: ['BREAKER TRIPPED', 'bg-down/15 text-down', 'Circuit breaker tripped on Base Sepolia by the Reactive sentinel'],
-  BREAKER_CLEARED: ['CLEARED', 'bg-up/15 text-up', 'Gap back under 1% — breaker cleared'],
-  DRILL: ['DRILL', 'bg-warn/15 text-warn', 'Fire drill with a synthetic price (testnet)'],
-  REPORT: ['REPORT', 'bg-panel2 text-muted', 'Confirmed market report written to the registry'],
-  REGISTER: ['REGISTERED', 'bg-panel2 text-muted', 'Asset registered in the registry'],
-  HEARTBEAT: ['HEARTBEAT', 'bg-panel2 text-muted', 'Periodic market report'],
+const EVENT_PILL: Record<OnchainEvent['kind'], [string, 'up' | 'down' | 'warn' | 'muted', string]> = {
+  BREAKER_TRIPPED: ['× tripped', 'down', 'Circuit breaker tripped on Base Sepolia by the Reactive sentinel'],
+  BREAKER_CLEARED: ['✓ cleared', 'up', 'Gap back under 1% — breaker cleared'],
+  DRILL: ['drill', 'warn', 'Fire drill with a synthetic price (testnet)'],
+  REPORT: ['report', 'muted', 'Confirmed market report written to the registry'],
+  REGISTER: ['registered', 'muted', 'Asset registered in the registry'],
+  HEARTBEAT: ['heartbeat', 'muted', 'Periodic market report'],
 };
 
-function EventKind({ e }: { e: OnchainEvent }) {
-  const [label, cls, title] = EVENT_PILL[e.kind];
-  return (
-    <span title={title} className={`inline-block shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide ${cls}`}>
-      {label}
-    </span>
-  );
-}
-
 function EventItem({ e, withSymbol }: { e: OnchainEvent; withSymbol?: boolean }) {
+  const [label, tone, title] = EVENT_PILL[e.kind];
   return (
-    <li className="flex items-center justify-between gap-2 py-1">
-      <span className="flex min-w-0 items-center gap-2">
+    <li className="flex items-center justify-between gap-2 py-1.5">
+      <span className="flex min-w-0 items-center gap-2" title={title}>
         {withSymbol && <span className="font-semibold">{e.symbol}</span>}
-        <EventKind e={e} />
+        <Chip tone={tone}>{label}</Chip>
         {typeof e.depegBps === 'number' && e.kind !== 'BREAKER_CLEARED' && <span className="tnum text-xs text-muted">{(e.depegBps / 100).toFixed(2)}%</span>}
       </span>
-      <a className="shrink-0 whitespace-nowrap text-accent underline tnum" href={sepoliaTx(e.txHash)} target="_blank" rel="noreferrer">
-        {short(e.txHash)} · {agoShort(e.at)}
+      <a className="shrink-0 whitespace-nowrap text-xs text-accent hover:underline tnum" href={sepoliaTx(e.txHash)} target="_blank" rel="noreferrer">
+        {short(e.txHash)} · {agoShort(e.at)} ↗
       </a>
     </li>
   );
@@ -189,30 +261,40 @@ function AssetPanel({ symbol, board, onClose }: { symbol: string; board: Board; 
   }
 
   return (
-    <div className="fixed inset-0 z-20 flex justify-end bg-black/50" onClick={onClose}>
+    <div className="fixed inset-0 z-30 flex justify-end bg-black/60" onClick={onClose}>
       <aside className="h-full w-full max-w-xl overflow-y-auto border-l border-line bg-panel p-6" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="text-2xl font-semibold">{row.symbol}</div>
+            <div className="flex items-center gap-2 text-2xl font-bold">
+              {row.symbol} <GradeBadge g={row.grade} />
+            </div>
             <div className="text-sm text-muted">{row.name}</div>
           </div>
-          <button className="btn-3d rounded-lg border border-line px-3 py-1 text-sm" onClick={onClose}>Close</button>
+          <button className="btn-3d rounded-lg border border-line px-3 py-1 text-sm" onClick={onClose}>
+            Close ×
+          </button>
         </div>
 
         <div className="mt-5 grid grid-cols-3 gap-3">
-          <Card label="NAV" value={usd(row.navUsd)} sub={row.navUpdatedAt ? `updated ${ago(Date.parse(row.navUpdatedAt))}` : undefined} />
-          <Card label="DEX" value={usd(row.dexUsd)} sub={row.dexId ?? undefined} />
-          <Card label="vs NAV" value={pct(row.premiumBps)} tone={premiumClass(row.premiumBps)} />
+          <Stat label="NAV" sub={row.navUpdatedAt ? `updated ${ago(Date.parse(row.navUpdatedAt))}` : undefined}>
+            <span className="text-lg">{usd(row.navUsd)}</span>
+          </Stat>
+          <Stat label="Base DEX" sub={row.dexId ?? undefined}>
+            <span className="text-lg">{usd(row.dexUsd)}</span>
+          </Stat>
+          <Stat label="Gap vs NAV">
+            <span className={`text-lg ${premiumClass(row.premiumBps)}`}>{pct(row.premiumBps)}</span>
+          </Stat>
         </div>
 
         <h3 className="mt-6 text-sm font-semibold text-muted">Last 24 hours</h3>
-        <div className="mt-2 rounded-xl border border-line bg-panel2 p-3">
-          {detail ? <Sparkline points={detail.history} /> : <div className="text-sm text-muted">{err ?? 'Loading…'}</div>}
+        <div className="mt-2 rounded-xl border border-line bg-bg p-3">
+          {detail ? <Sparkline points={detail.history} closed={board.marketClosed} /> : <div className="text-sm text-muted">{err ?? 'Loading…'}</div>}
         </div>
 
         <h3 className="mt-6 text-sm font-semibold text-muted">What to watch</h3>
         <ul className="mt-2 space-y-2 text-sm">
-          {row.flags.length === 0 && <li className="text-up">No risk flags.</li>}
+          {row.flags.length === 0 && <li className="text-up">✓ No risk flags.</li>}
           {row.flags.map((f) => (
             <li key={f} className="rounded-lg bg-panel2 px-3 py-2">{FLAG_TEXT[f] ?? f}</li>
           ))}
@@ -222,21 +304,21 @@ function AssetPanel({ symbol, board, onClose }: { symbol: string; board: Board; 
         </ul>
 
         <h3 className="mt-6 text-sm font-semibold text-muted">Details</h3>
-        <dl className="mt-2 grid grid-cols-2 gap-y-1 text-sm">
+        <dl className="mt-2 grid grid-cols-2 gap-y-1.5 text-sm">
           <dt className="text-muted">Contract</dt>
-          <dd><a className="text-accent underline" href={baseAddr(row.address)} target="_blank" rel="noreferrer">{short(row.address)}</a></dd>
+          <dd><a className="text-accent hover:underline tnum" href={baseAddr(row.address)} target="_blank" rel="noreferrer">{short(row.address)} ↗</a></dd>
           <dt className="text-muted">Pool liquidity</dt><dd className="tnum">{compact(row.liquidityUsd)}</dd>
           <dt className="text-muted">24h DEX volume</dt><dd className="tnum">{compact(row.volume24hUsd)}</dd>
           <dt className="text-muted">Multiplier</dt><dd className="tnum">{row.multiplier ?? '—'}</dd>
-          <dt className="text-muted">On-chain breaker</dt>
-          <dd>{row.onchain ? (row.onchain.breakerActive ? <span className="text-down">tripped{row.onchain.triggeredAt ? ` ${ago(row.onchain.triggeredAt * 1000)}` : ''}</span> : <span className="text-up">healthy</span>) : <span className="text-muted">not registered</span>}</dd>
-          {row.pairUrl && (<><dt className="text-muted">Pool</dt><dd><a className="text-accent underline" href={row.pairUrl} target="_blank" rel="noreferrer">DexScreener</a></dd></>)}
+          <dt className="text-muted">On-chain breaker (testnet)</dt>
+          <dd>{row.onchain ? (row.onchain.breakerActive ? <span className="text-down">× tripped{row.onchain.triggeredAt ? ` ${ago(row.onchain.triggeredAt * 1000)}` : ''}</span> : <span className="text-up">✓ healthy</span>) : <span className="text-muted">not registered</span>}</dd>
+          {row.pairUrl && (<><dt className="text-muted">Pool</dt><dd><a className="text-accent hover:underline" href={row.pairUrl} target="_blank" rel="noreferrer">DexScreener ↗</a></dd></>)}
         </dl>
 
         {detail && detail.onchain.length > 0 && (
           <>
-            <h3 className="mt-6 text-sm font-semibold text-muted">On-chain (Base Sepolia)</h3>
-            <ul className="mt-2 text-sm">
+            <h3 className="mt-6 text-sm font-semibold text-muted">On-chain log (Base Sepolia)</h3>
+            <ul className="mt-2 divide-y divide-line text-sm">
               {detail.onchain.map((e) => (
                 <EventItem key={e.txHash} e={e} />
               ))}
@@ -259,65 +341,84 @@ function AssetPanel({ symbol, board, onClose }: { symbol: string; board: Board; 
           </button>
           {attest && <p className="mt-2 break-all text-xs">{attest}</p>}
         </div>
+        <p className="mt-6 text-xs text-muted">Market-integrity data only. Not trading or investment advice.</p>
       </aside>
     </div>
   );
 }
 
-// ------------------------------------------------------------------ token checker
-function SentinelStatus({ s, symbolOf }: { s: SentinelInfo; symbolOf: (a: string) => string }) {
-  const stale = s.ageSec > 30 * 60;
-  const w = s.watchdog;
-  const chip =
-    s.status === 'DEBT'
-      ? ['IN DEBT', 'bg-down/15 text-down']
-      : stale
-        ? ['STALE', 'bg-warn/15 text-warn']
-        : s.status === 'LOW'
-          ? ['LOW BALANCE', 'bg-warn/15 text-warn']
-          : ['LIVE', 'bg-up/15 text-up'];
-  const tickTone = w && w.silentTicks >= w.maxSilentTicks - 1 ? 'text-warn' : 'text-up';
+// ------------------------------------------------------------------ watchdog card
+function sentinelChip(s: SentinelInfo): [string, 'up' | 'down' | 'warn'] {
+  if (s.status === 'DEBT') return ['× in debt', 'down'];
+  if (s.ageSec > 30 * 60) return ['⌛ stale', 'warn'];
+  if (s.status === 'LOW') return ['▲ low balance', 'warn'];
+  return ['✓ live', 'up'];
+}
+
+function WatchdogCard({ s, rows, symbolOf }: { s: SentinelInfo | null; rows: BoardRow[]; symbolOf: (a: string) => string }) {
+  const watched = rows.filter((r) => r.onchain);
+  const w = s?.watchdog;
+  const chip = s ? sentinelChip(s) : null;
   return (
-    <div className="mt-3 rounded-lg border border-line p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${chip[1]}`}>{chip[0]}</span>
-        <span className="font-medium">Reactive sentinel{w ? ' + watchdog' : ''}</span>
-        <span className="text-xs text-muted">checked {ago(s.updatedAt)}</span>
+    <Panel className="p-5">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Circuit breaker &amp; watchdog</h2>
+        <Chip>Testnet</Chip>
       </div>
-      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs md:grid-cols-4">
-        {w && (
-          <>
-            <div>
-              <dt className="text-muted">Watchdog</dt>
-              <dd className={w.enabled ? 'text-up' : 'text-muted'}>{w.enabled ? 'on' : 'off'}</dd>
-            </div>
-            <div title={`Reactive Cron ticks since the last report. At ${w.maxSilentTicks} the sentinel trips every watched breaker by itself.`}>
-              <dt className="text-muted">Silent ticks</dt>
-              <dd className={`tnum ${tickTone}`}>
-                {w.silentTicks} / {w.maxSilentTicks}
-                {w.silenceFired ? ' · fired' : ''}
+      {s ? (
+        <div className="mt-4 rounded-lg border border-line bg-bg p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium">Reactive sentinel v2</span>
+            {chip && <Chip tone={chip[1]}>{chip[0]}</Chip>}
+          </div>
+          <dl className="mt-3 grid grid-cols-3 gap-3 text-sm">
+            <div title={w ? `Reactive Cron ticks since the last report. At ${w.maxSilentTicks} the sentinel trips every watched breaker by itself.` : undefined}>
+              <dt className="text-[10px] uppercase tracking-wider text-muted">Quiet ticks</dt>
+              <dd className={`mt-0.5 font-bold tnum ${w && w.silentTicks >= w.maxSilentTicks - 1 ? 'text-warn' : ''}`}>
+                {w ? `${w.silentTicks} / ${w.maxSilentTicks}` : '—'}
+                {w?.silenceFired ? ' · fired' : ''}
               </dd>
             </div>
-          </>
-        )}
-        <div>
-          <dt className="text-muted">Balance</dt>
-          <dd className="tnum">{s.balance.toFixed(2)} lREACT</dd>
+            <div>
+              <dt className="text-[10px] uppercase tracking-wider text-muted">Fuel</dt>
+              <dd className="mt-0.5 font-bold tnum">{s.balance.toFixed(2)} lREACT</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] uppercase tracking-wider text-muted">Runway</dt>
+              <dd className="mt-0.5 font-bold tnum">{s.daysLeft !== null ? `~${s.daysLeft.toFixed(1)} days` : 'measuring…'}</dd>
+            </div>
+          </dl>
+          <div className="mt-3 flex justify-between text-[11px] text-muted tnum">
+            <span>{s.burnPerDay !== null ? `Burn ~${s.burnPerDay.toFixed(1)} lREACT/day` : 'Burn: measuring'}</span>
+            <span>Debt: {s.debt.toFixed(2)}</span>
+          </div>
+          {w && (
+            <p className="mt-3 border-t border-line pt-3 text-xs text-muted">
+              Watching {w.watched.map(symbolOf).join(', ')} · {w.cron}. If our server stops reporting, Reactive trips the breaker on its own (fail closed).
+            </p>
+          )}
         </div>
-        <div>
-          <dt className="text-muted">Runway</dt>
-          <dd className="tnum">{s.daysLeft !== null ? `~${s.daysLeft.toFixed(1)} days` : 'measuring…'}</dd>
-        </div>
-      </dl>
-      {w && (
-        <p className="mt-2 text-xs text-muted">
-          {w.cron} · watching {w.watched.map(symbolOf).join(', ')}. If our server stops reporting, Reactive trips the breaker on its own (fail closed).
-        </p>
+      ) : (
+        <p className="mt-4 text-sm text-muted">Sentinel status loading…</p>
       )}
-    </div>
+      {watched.length > 0 && (
+        <ul className="mt-4 space-y-2">
+          {watched.map((r) => (
+            <li key={r.address} className={`flex items-center justify-between rounded-lg border px-3 py-2 text-sm ${r.onchain?.breakerActive ? 'border-down/40 bg-down/5' : 'border-line'}`}>
+              <span className="font-semibold">{r.symbol}</span>
+              <span className="flex items-center gap-2 text-xs text-muted">
+                {r.onchain?.breakerActive && r.onchain.triggeredAt ? `since ${ago(r.onchain.triggeredAt * 1000)}` : 'isHealthy() = true'}
+                <BreakerCell row={r} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   );
 }
 
+// ------------------------------------------------------------------ token checker
 function Checker({ samples, onOpen }: { samples: { label: string; address: string }[]; onOpen: (symbol: string) => void }) {
   const [addr, setAddr] = useState('');
   const [res, setRes] = useState<ScanResult | null>(null);
@@ -336,18 +437,18 @@ function Checker({ samples, onOpen }: { samples: { label: string; address: strin
     }
   }
   return (
-    <section className="rounded-xl border border-line bg-panel p-5">
-      <h2 className="text-lg font-semibold">Is this token the real one?</h2>
+    <Panel className="p-5">
+      <h2 className="text-lg font-semibold">Verify the official token</h2>
       <p className="mt-1 text-sm text-muted">Paste a Base token address. We check it against the official Coinbase tokenized-stock list.</p>
       <div className="mt-3 flex gap-2">
         <input
           value={addr}
           onChange={(e) => setAddr(e.target.value)}
           placeholder="0x…"
-          className="min-w-0 flex-1 rounded-lg border border-line bg-panel2 px-3 py-2 font-num text-sm outline-none focus:border-accent"
+          className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 font-num text-sm outline-none focus:border-accent"
         />
         <button disabled={busy || !/^0x[0-9a-fA-F]{40}$/.test(addr.trim())} onClick={() => go()} className="btn-3d rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-onfill disabled:opacity-40">
-          {busy ? 'Checking…' : 'Check'}
+          {busy ? 'Checking…' : 'Verify'}
         </button>
       </div>
       {samples.length > 0 && (
@@ -361,7 +462,7 @@ function Checker({ samples, onOpen }: { samples: { label: string; address: strin
                 setAddr(s.address);
                 go(s.address);
               }}
-              className="rounded-full border border-line bg-panel2 px-2.5 py-1 hover:border-accent disabled:opacity-40"
+              className="rounded-full border border-line bg-bg px-2.5 py-1 font-num hover:border-accent disabled:opacity-40"
             >
               {s.label}
             </button>
@@ -370,10 +471,10 @@ function Checker({ samples, onOpen }: { samples: { label: string; address: strin
       )}
       {err && <p className="mt-3 text-sm text-down">{err}</p>}
       {res && (
-        <div className={`mt-3 rounded-lg p-3 text-sm ${res.verdict === 'OFFICIAL' ? 'bg-up/10' : 'bg-down/10'}`}>
+        <div className={`mt-3 rounded-lg border p-3 text-sm ${res.verdict === 'OFFICIAL' ? 'border-up/30 bg-up/10' : 'border-down/40 bg-down/10'}`}>
           {res.verdict === 'OFFICIAL' ? (
             <>
-              <b className="text-up">Official:</b> {res.symbol} — {res.name}
+              <b className="text-up">✓ Official:</b> {res.symbol} — {res.name}
               {res.result && <> · {pct(res.result.depegBps)} from NAV · grade {res.result.grade}</>}
               {res.symbol && (
                 <button onClick={() => onOpen(res.symbol as string)} className="ml-2 font-semibold text-accent underline">
@@ -382,11 +483,11 @@ function Checker({ samples, onOpen }: { samples: { label: string; address: strin
               )}
             </>
           ) : (
-            <><b className="text-down">Not official.</b> {res.message}</>
+            <><b className="text-down">× Not official.</b> {res.message}</>
           )}
         </div>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -402,6 +503,7 @@ export default function App() {
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [quotedOnly, setQuotedOnly] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [, setTick] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -418,11 +520,18 @@ export default function App() {
     load();
     fetchAgentInfo().then(setAgent).catch(() => undefined);
     const t = setInterval(load, REFRESH_MS);
-    return () => clearInterval(t);
+    const c = setInterval(() => setTick((n) => n + 1), 10_000); // keep "updated Xs ago" honest
+    return () => {
+      clearInterval(t);
+      clearInterval(c);
+    };
   }, [load]);
 
   useEffect(() => {
-    const onHash = () => setOpen(decodeURIComponent(window.location.hash.slice(1)) || null);
+    const onHash = () => {
+      const h = decodeURIComponent(window.location.hash.slice(1));
+      setOpen(h && !h.startsWith('sec-') ? h : null);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -444,15 +553,19 @@ export default function App() {
 
   const breakerEvents = (onchain?.events ?? [])
     .filter((e) => e.kind === 'BREAKER_TRIPPED' || e.kind === 'BREAKER_CLEARED' || e.kind === 'DRILL' || e.kind === 'REPORT')
-    .slice(0, 8);
+    .slice(0, 6);
   const worst = board?.summary.worst;
+  const worstRow = worst ? board?.rows.find((r) => r.symbol === worst.symbol) : undefined;
+  const symbolOf = (a: string) => board?.rows.find((r) => r.address.toLowerCase() === a.toLowerCase())?.symbol ?? short(a);
+  const registry = onchain?.registry ?? REGISTRY;
+  const sentinelAddr = sentinel?.address ?? onchain?.sentinel ?? SENTINEL_V2;
 
   const samples = useMemo(() => {
-    const pick = ['MSTRc', 'NVDAc']
+    const pick = ['MSTRc', 'AAPLc']
       .map((s) => board?.rows.find((r) => r.symbol === s))
       .filter((r): r is BoardRow => Boolean(r))
       .map((r) => ({ label: r.symbol, address: r.address as string }));
-    return [...pick, { label: 'Fake 0x…dEaD', address: FAKE_ADDRESS }];
+    return [...pick, { label: '0x…dEaD (fake)', address: FAKE_ADDRESS }];
   }, [board]);
 
   const curlText = `curl -i ${apiUrl('/api/agent/risk?symbol=AAPLc')}
@@ -468,193 +581,333 @@ export default function App() {
     }
   }
 
+  const liveTone = !board ? 'muted' : board.stale ? 'warn' : 'up';
+
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-16">
-      <header className="flex flex-wrap items-center justify-between gap-3 py-6">
-        <div className="flex items-center gap-3">
-          <BrandMark />
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xl font-bold leading-tight">StockGuard</span>
-              <span className="rounded-md border border-line bg-panel2 px-1.5 py-0.5 text-[11px] font-medium text-muted">Base</span>
+    <div className="min-h-screen">
+      {/* ---------------------------------------------------------- header */}
+      <header className="sticky top-0 z-20 border-b border-line bg-bg/95 backdrop-blur">
+        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-8">
+          <div className="flex items-center gap-3">
+            <BrandMark />
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-lg font-bold tracking-tight">StockGuard</span>
+                <span className="hidden rounded border border-line bg-panel px-1.5 py-0.5 font-num text-[10px] text-muted sm:inline">Built on Base</span>
+              </div>
+              <p className="hidden text-xs text-muted sm:block">Read-only NAV vs DEX market-integrity monitor</p>
             </div>
-            <div className="text-sm text-muted">Is your tokenized stock trading at its real price?</div>
           </div>
-        </div>
-        <div className="flex items-center gap-3 text-sm">
-          {board && (
-            <span className="flex items-center gap-2 rounded-full border border-line px-3 py-1">
-              <span className={`hb-dot inline-block h-2 w-2 rounded-full ${board.stale ? 'bg-warn' : 'bg-up'}`} />
-              {board.stale ? 'data delayed' : 'live'} · {ago(board.generatedAt)}
+          <div className="order-3 flex w-full flex-wrap items-center gap-2 md:order-none md:w-auto">
+            <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${liveTone === 'up' ? 'border-up/30 bg-up/10 text-up' : liveTone === 'warn' ? 'border-warn/40 bg-warn/10 text-warn' : 'border-line text-muted'}`}>
+              <span className={`hb-dot h-2 w-2 rounded-full ${liveTone === 'up' ? 'bg-up' : liveTone === 'warn' ? 'bg-warn' : 'bg-muted'}`} />
+              <span className="tnum">{!board ? 'connecting' : board.stale ? 'data delayed' : 'LIVE · 1m refresh'}</span>
             </span>
-          )}
-          {board && <span className="rounded-full border border-line px-3 py-1">US market {board.marketClosed ? 'closed' : 'open'}</span>}
-          {TELEGRAM_URL && <a href={TELEGRAM_URL} target="_blank" rel="noreferrer" className="btn-3d rounded-full bg-accent px-3 py-1 font-semibold text-onfill">Get alerts</a>}
+            {board && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-xs">
+                <span className={board.marketClosed ? 'text-warn' : 'text-up'}>{board.marketClosed ? '▲' : '●'}</span>
+                US market {board.marketClosed ? 'closed' : 'open'}
+              </span>
+            )}
+            {board && <span className="hidden rounded-full border border-line bg-panel px-3 py-1 text-xs text-muted tnum lg:inline">Updated {ago(board.generatedAt)} · {utcTime(board.generatedAt)}</span>}
+          </div>
+          <nav className="flex items-center gap-2">
+            <a href="/developers/" className="hidden rounded-lg border border-line bg-panel px-3 py-2 text-xs font-medium text-muted hover:text-txt sm:inline-block">API &amp; Docs</a>
+            <a href={TELEGRAM_URL} target="_blank" rel="noreferrer" className="rounded-lg border border-line bg-panel px-3 py-2 text-xs font-medium hover:border-accent/60">Alerts</a>
+            <a href={DEMO_URL} target="_blank" rel="noreferrer" className="btn-3d inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-onfill">
+              <svg className="h-3 w-3 fill-current" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" /></svg>
+              Watch demo (2:51)
+            </a>
+          </nav>
         </div>
       </header>
 
-      {error && (
-        <div className="mb-4 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm">
-          {error}
-          <div className="mt-1 text-xs text-muted">Running locally? Start everything with <code>npm run dev</code>.</div>
-        </div>
-      )}
+      <main className="mx-auto max-w-[1360px] space-y-6 px-4 py-6 md:px-8">
+        {error && (
+          <div className="rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm">
+            ▲ {error}
+            <div className="mt-1 text-xs text-muted">Running locally? Start everything with <code>npm run dev</code>.</div>
+          </div>
+        )}
 
-      {board && (
-        <>
-          <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Card label="Tokenized stocks" value={String(board.summary.total)} sub="official Coinbase list on Base" />
-            <Card label="With a DEX price" value={String(board.summary.quoted)} sub="deepest Base pool" />
-            <Card label="Widest gap" value={worst ? pct(worst.premiumBps) : '—'} sub={worst?.symbol} tone={premiumClass(worst?.premiumBps ?? null)} />
-            <Card label="Alert threshold" value="±2.00%" sub="confirmed on 2 checks" />
-          </section>
+        {/* ------------------------------------------------------ hero */}
+        <Panel className="p-5 md:p-6">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
+            <div className="max-w-3xl">
+              <div className="mb-2 text-xs font-semibold tracking-wider text-accent">TOKENIZED STOCK INTEGRITY · BASE</div>
+              <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Is your tokenized stock trading at its real price?</h1>
+              <p className="mt-2 text-sm text-muted">
+                Every minute StockGuard compares the NAV of Coinbase tokenized stocks with their deepest Base DEX pool. A gap of 2% or more,
+                confirmed twice, posts a Telegram alert and trips an on-chain circuit breaker through Reactive Network (testnet).
+              </p>
+            </div>
+            <Chip>Read-only · no trading</Chip>
+          </div>
+          <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Stat label="Coverage on Base" sub={board ? <><b className="text-txt tnum">{board.summary.quoted}</b> with live DEX pools</> : undefined}>
+              {board ? board.summary.total : '—'} <span className="text-sm font-normal text-muted">listed</span>
+            </Stat>
+            <Stat
+              label={<><span>Widest gap now</span>{worstRow && <GradeBadge g={worstRow.grade} />}</>}
+              sub={worst ? <><b className="text-txt">{worst.symbol}</b>{worstRow ? ` · DEX ${usd(worstRow.dexUsd)} vs NAV ${usd(worstRow.navUsd)}` : ''}</> : 'no quotes yet'}
+              tone={worst && Math.abs(worst.premiumBps) >= 200 ? 'alert' : undefined}
+            >
+              <span className={premiumClass(worst?.premiumBps ?? null)}>{worst ? pct(worst.premiumBps) : '—'}</span>
+            </Stat>
+            <Stat label="Alert & breaker rule" sub="confirmed on 2 checks · clears under 1%">±2.00%</Stat>
+            <Stat label={<><span>Reactive loop</span><Chip>testnet</Chip></>} sub="median, report → breaker · no keeper bot">
+              ~2 s
+            </Stat>
+          </div>
+          {board?.marketClosed && (
+            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-4 py-2.5 text-xs">
+              <Chip tone="warn">▲ US market closed</Chip>
+              <span>The NAV holds the last official close while DEX pools keep trading. Alerts still fire, flagged as after-hours — this is when gaps open most.</span>
+            </div>
+          )}
+        </Panel>
 
-          <section className="mt-6 rounded-xl border border-line bg-panel">
+        {/* ------------------------------------------------------ live board */}
+        {board && (
+          <Panel id="sec-board">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
-              <h2 className="text-lg font-semibold">NAV vs DEX — live board</h2>
-              <div className="flex items-center gap-3 text-sm">
-                <label className="flex items-center gap-1 text-muted">
-                  <input type="checkbox" checked={quotedOnly} onChange={(e) => setQuotedOnly(e.target.checked)} /> with a DEX pool
+              <div>
+                <h2 className="text-lg font-semibold">NAV vs DEX — live board</h2>
+                <p className="text-xs text-muted tnum">{board.summary.total} listed · {board.summary.quoted} with live DEX pools · click a row for the 24h chart</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <label className="flex items-center gap-1.5 text-muted">
+                  <input type="checkbox" className="accent-[#F5C451]" checked={quotedOnly} onChange={(e) => setQuotedOnly(e.target.checked)} /> with a DEX pool
                 </label>
-                <label className="flex items-center gap-1 text-muted">
-                  <input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} /> gaps ≥ 0.5%
+                <label className="flex items-center gap-1.5 text-muted">
+                  <input type="checkbox" className="accent-[#F5C451]" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} /> gaps ≥ 0.5%
                 </label>
-                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className="w-36 rounded-lg border border-line bg-panel2 px-3 py-1 outline-none focus:border-accent" />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className="w-32 rounded-lg border border-line bg-bg px-3 py-1 outline-none focus:border-accent" />
               </div>
             </div>
-            <div className="overflow-x-auto">
+
+            {/* desktop table */}
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-sm">
-                <thead className="text-left text-xs uppercase text-muted">
+                <thead className="text-left text-[11px] uppercase tracking-wider text-muted">
                   <tr>
-                    <th className="px-4 py-2">Stock</th>
-                    <th className="px-4 py-2 text-right">NAV</th>
-                    <th className="px-4 py-2 text-right">DEX</th>
-                    <th className="px-4 py-2 text-right">vs NAV</th>
-                    <th className="px-4 py-2 text-right">Liquidity</th>
-                    <th className="px-4 py-2">Grade</th>
-                    <th className="px-4 py-2">Notes</th>
-                    <th className="w-6 px-2 py-2" aria-hidden="true" />
+                    <th className="px-4 py-2.5">Asset</th>
+                    <th className="px-4 py-2.5 text-right">NAV</th>
+                    <th className="px-4 py-2.5 text-right">DEX</th>
+                    <th className="px-4 py-2.5 text-right">Gap</th>
+                    <th className="px-4 py-2.5">Grade</th>
+                    <th className="px-4 py-2.5 text-right">Liquidity</th>
+                    <th className="px-4 py-2.5">Breaker</th>
+                    <th className="px-4 py-2.5">Notes</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.address} className="cursor-pointer border-t border-line hover:bg-panel2" onClick={() => select(r.symbol)}>
-                      <td className="px-4 py-2"><div className="font-semibold">{r.symbol}<BreakerBadge row={r} /></div><div className="text-xs text-muted">{r.name}</div></td>
-                      <td className="px-4 py-2 text-right tnum">{usd(r.navUsd)}</td>
-                      <td className="px-4 py-2 text-right tnum">{usd(r.dexUsd)}</td>
-                      <td className={`px-4 py-2 text-right tnum ${premiumClass(r.premiumBps)}`}>{pct(r.premiumBps)}</td>
-                      <td className="px-4 py-2 text-right tnum">{compact(r.liquidityUsd)}</td>
-                      <td className="px-4 py-2"><GradeBadge g={r.grade} /></td>
-                      <td className="px-4 py-2 text-xs text-muted">
+                      <td className="px-4 py-2.5"><div className="font-semibold">{r.symbol}</div><div className="text-xs text-muted">{r.name}</div></td>
+                      <td className="px-4 py-2.5 text-right tnum">{usd(r.navUsd)}</td>
+                      <td className="px-4 py-2.5 text-right tnum">{usd(r.dexUsd)}</td>
+                      <td className={`px-4 py-2.5 text-right tnum ${premiumClass(r.premiumBps)}`}>{pct(r.premiumBps)}</td>
+                      <td className="px-4 py-2.5"><GradeBadge g={r.grade} /></td>
+                      <td className="px-4 py-2.5 text-right tnum">{compact(r.liquidityUsd)}</td>
+                      <td className="px-4 py-2.5"><BreakerCell row={r} /></td>
+                      <td className="px-4 py-2.5 text-xs text-muted">
                         {r.status === 'NO_DEX_QUOTE' ? 'no Base pool' : r.status === 'NO_NAV' ? 'no NAV' : r.flags.includes('THIN_DEX_LIQUIDITY_UNDER_50K') ? 'thin pool' : r.flags.includes('NAV_BASIS_UNVERIFIED') ? 'multiplier ≠ 1' : ''}
                       </td>
-                      <td className="px-2 py-2 text-right text-muted" title="24h chart and on-chain status">›</td>
                     </tr>
                   ))}
-                  {rows.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="px-4 py-8 text-center text-muted">
-                        {board.summary.total === 0 ? (
-                          `Official list unavailable: ${board.sources.registry.error ?? 'no data'}`
-                        ) : onlyFlagged && !query.trim() ? (
-                          <>
-                            All {board.summary.quoted} quoted pools are currently within ±0.5% of NAV (normal market).
-                            <button onClick={() => setOnlyFlagged(false)} className="ml-2 font-semibold text-accent underline">
-                              Show all {board.summary.quoted} quoted pools
-                            </button>
-                          </>
-                        ) : quotedOnly ? (
-                          <>
-                            No token with a DEX pool matches.
-                            <button onClick={() => setQuotedOnly(false)} className="ml-2 font-semibold text-accent underline">
-                              Search all {board.summary.total} tokens
-                            </button>
-                          </>
-                        ) : (
-                          'No matches.'
-                        )}
-                      </td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
             </div>
-            <div className="border-t border-line px-4 py-2 text-xs text-muted">
-              NAV: Coinbase Tokenized Stocks API (Chainlink-based reference, frozen outside US market hours). DEX: DexScreener, deepest Base pool. {board.sources.dex.errors.length > 0 && `DEX source errors: ${board.sources.dex.errors.length}.`}
+
+            {/* mobile cards */}
+            <ul className="divide-y divide-line md:hidden">
+              {rows.map((r) => (
+                <li key={r.address}>
+                  <button className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left" onClick={() => select(r.symbol)}>
+                    <span>
+                      <span className="block font-semibold">{r.symbol}</span>
+                      <span className="block text-xs text-muted tnum">{usd(r.dexUsd)} vs {usd(r.navUsd)} · {compact(r.liquidityUsd)}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className={`text-sm tnum ${premiumClass(r.premiumBps)}`}>{pct(r.premiumBps)}</span>
+                      <GradeBadge g={r.grade} />
+                      {r.onchain?.breakerActive && <Chip tone="down">× breaker</Chip>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+
+            {rows.length === 0 && (
+              <div className="px-4 py-8 text-center text-sm text-muted">
+                {board.summary.total === 0 ? (
+                  `Official list unavailable: ${board.sources.registry.error ?? 'no data'}`
+                ) : onlyFlagged && !query.trim() ? (
+                  <>
+                    ✓ All {board.summary.quoted} quoted pools are within ±0.5% of NAV right now.
+                    <button onClick={() => setOnlyFlagged(false)} className="ml-2 font-semibold text-accent underline">Show all</button>
+                  </>
+                ) : quotedOnly ? (
+                  <>
+                    No token with a DEX pool matches.
+                    <button onClick={() => setQuotedOnly(false)} className="ml-2 font-semibold text-accent underline">Search all {board.summary.total} tokens</button>
+                  </>
+                ) : (
+                  'No matches.'
+                )}
+              </div>
+            )}
+            <div className="flex flex-wrap justify-between gap-2 border-t border-line px-4 py-2.5 text-xs text-muted">
+              <span>NAV: Coinbase Tokenized Stocks API (frozen outside US market hours) · DEX: deepest Base pool via DexScreener{board.sources.dex.errors.length > 0 && ` · DEX source errors: ${board.sources.dex.errors.length}`}</span>
+              <span>Market-integrity data only. Not trading or investment advice.</span>
             </div>
-          </section>
-        </>
-      )}
+          </Panel>
+        )}
 
-      <div className="mt-6 grid gap-6 md:grid-cols-2">
-        <Checker samples={samples} onOpen={(s) => select(s)} />
+        {/* ------------------------------------------------------ how it works + watchdog */}
+        <div className="grid gap-6 lg:grid-cols-5 [&>*]:min-w-0">
+          <Panel className="p-5 lg:col-span-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold">How the circuit breaker works</h2>
+              <Chip tone="accent">~2 s · testnet</Chip>
+            </div>
+            <p className="mt-1 text-sm text-muted">No keeper bot. A Reactive contract reacts to our report on Base and calls the breaker back on its own.</p>
+            <ol className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                ['1. Detect', 'NAV vs DEX every 60 s. A ≥ 2% gap must hold on 2 checks in a row.'],
+                ['2. Report', 'The confirmed gap is written to StockGuardRegistry on Base Sepolia.'],
+                ['3. React', 'StockGuardSentinelV2 on Reactive Lasna sees the event and requests a callback.'],
+                ['4. Breaker on', 'isHealthy(asset) turns false. Contracts that check it pause deposits and swaps.'],
+              ].map(([t, d], i) => (
+                <li key={t} className={`rounded-lg border p-3.5 ${i === 3 ? 'border-down/40 bg-down/5' : 'border-line bg-bg'}`}>
+                  <div className={`font-num text-xs font-bold ${i === 3 ? 'text-down' : 'text-accent'}`}>{t}</div>
+                  <p className="mt-1.5 text-xs text-muted">{d}</p>
+                </li>
+              ))}
+            </ol>
+            <div className="mt-4 rounded-lg border border-line bg-bg p-3.5 text-xs text-muted">
+              <b className="text-txt">And if our server dies:</b> the sentinel also counts Reactive Cron ticks. After 3 quiet ticks with no report it
+              trips every watched breaker by itself (fail closed).{' '}
+              <a className="text-accent hover:underline" href={DRILL_VIDEO_URL} target="_blank" rel="noreferrer">Watch the drill (1:03) ↗</a>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-3 text-xs">
+              <span className="text-muted">Sourcify-verified:</span>
+              <a className="text-accent hover:underline tnum" href={sepoliaAddr(registry)} target="_blank" rel="noreferrer">Registry {short(registry)} ↗</a>
+              <a className="text-accent hover:underline tnum" href={lasnaAddr(sentinelAddr)} target="_blank" rel="noreferrer">Sentinel v2 {short(sentinelAddr)} ↗</a>
+              <a className="text-accent hover:underline" href={WRITEUP_URL} target="_blank" rel="noreferrer">Every tx, measured ↗</a>
+            </div>
+          </Panel>
 
-        <section className="rounded-xl border border-line bg-panel p-5">
-          <h2 className="text-lg font-semibold">Circuit breaker (Reactive Network)</h2>
-          <p className="mt-1 text-sm text-muted">
-            A confirmed depeg is reported to our registry on Base Sepolia. A Reactive contract on Lasna sees the event and calls the
-            breaker back on Base — no keeper bot in the loop. It also counts Reactive Cron ticks: if our reports stop, it trips the
-            breaker without us.
-          </p>
-          {sentinel && (
-            <SentinelStatus
-              s={sentinel}
-              symbolOf={(a) => board?.rows.find((r) => r.address.toLowerCase() === a.toLowerCase())?.symbol ?? short(a)}
-            />
-          )}
-          {onchain?.registry ? (
-            <>
-              <ul className="mt-3 text-sm">
-                {breakerEvents.length === 0 && <li className="text-muted">No reports yet.</li>}
+          <div className="lg:col-span-2">
+            <WatchdogCard s={sentinel} rows={board?.rows ?? []} symbolOf={symbolOf} />
+          </div>
+        </div>
+
+        {/* ------------------------------------------------------ incidents */}
+        <Panel className="p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold">Caught live, with on-chain proof</h2>
+              <p className="mt-1 text-sm text-muted">Real market events are kept apart from drills. Every step has a public transaction (testnet breaker).</p>
+            </div>
+            <a href={TELEGRAM_URL} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">All alerts on Telegram ↗</a>
+          </div>
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
+            {INCIDENTS.map((inc) => (
+              <article key={inc.when} className={`rounded-lg border p-4 ${inc.kind === 'REAL' ? 'border-line bg-bg' : 'border-warn/30 bg-warn/5'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold">{inc.symbol}</span>
+                  {inc.kind === 'REAL' ? <Chip tone="up">✓ real · recovered</Chip> : <Chip tone="warn">▲ drill</Chip>}
+                </div>
+                <div className="mt-2 text-sm font-semibold">{inc.headline}</div>
+                <div className="mt-0.5 text-xs text-muted tnum">{inc.when}</div>
+                <p className="mt-2 text-xs text-muted">{inc.text}</p>
+                <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                  {inc.txs.map((t) => (
+                    <a key={t.hash} className="text-accent hover:underline tnum" href={t.href} target="_blank" rel="noreferrer">
+                      {t.label} {short(t.hash)} ↗
+                    </a>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </div>
+          {breakerEvents.length > 0 && (
+            <details className="mt-4 rounded-lg border border-line bg-bg px-4 py-2 text-sm">
+              <summary className="cursor-pointer text-xs text-muted">Latest on-chain activity (Base Sepolia)</summary>
+              <ul className="mt-2 divide-y divide-line">
                 {breakerEvents.map((e) => (
                   <EventItem key={e.txHash} e={e} withSymbol />
                 ))}
               </ul>
-              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-3 text-xs">
-                <a className="text-accent underline" href={sepoliaAddr(onchain.registry)} target="_blank" rel="noreferrer">Registry · Base Sepolia</a>
-                {onchain.sentinel && (
-                  <a className="text-accent underline" href={lasnaAddr(onchain.sentinel)} target="_blank" rel="noreferrer">Sentinel · Reactive Lasna</a>
-                )}
-                <span className="text-muted">source-verified on Sourcify</span>
-              </div>
-            </>
-          ) : (
-            <p className="mt-3 text-sm text-muted">On-chain mirror not configured on this server.</p>
+            </details>
           )}
-        </section>
+        </Panel>
 
-        <section className="rounded-xl border border-line bg-panel p-5 md:col-span-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold">For agents: pay-per-check API (x402)</h2>
-            {agent?.payment ? (
-              <span className="rounded-full bg-up/15 px-2 py-0.5 text-xs font-semibold text-up">live · {agent.payment.price} · {agent.payment.network}</span>
-            ) : (
-              <span className="rounded-full bg-panel2 px-2 py-0.5 text-xs text-muted">{agent ? agent.status : '…'}</span>
-            )}
-          </div>
-          <p className="mt-1 text-sm text-muted">
-            Trading agents can call one endpoint before acting on a tokenized stock and pay per request in USDC — no API key, no account.
-          </p>
-          <div className="relative mt-3">
-            <pre className="overflow-x-auto rounded-lg bg-panel2 p-3 pr-20 text-xs">{curlText}</pre>
-            <button onClick={copyCurl} className="btn-3d absolute right-2 top-2 rounded-md border border-line bg-panel px-2 py-1 text-xs">
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-        </section>
-      </div>
+        {/* ------------------------------------------------------ checker + API */}
+        <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+          <Checker samples={samples} onOpen={(s) => select(s)} />
 
-      <footer className="mt-10 space-y-2 text-xs text-muted">
-        <p>{board?.disclaimer ?? 'Market-integrity data only. Not trading or investment advice. Coinbase tokenized stocks are not offered to US persons.'}</p>
-        <p>StockGuard does not trade, route orders or hold funds. Open source (MIT).</p>
-        <nav className="flex flex-wrap gap-x-4 gap-y-1">
-          <a className="underline" href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub</a>
-          <a className="underline" href={DEMO_URL} target="_blank" rel="noreferrer">Demo video</a>
-          {X_URL && <a className="underline" href={X_URL} target="_blank" rel="noreferrer">Build log on X</a>}
-          {TELEGRAM_URL && <a className="underline" href={TELEGRAM_URL} target="_blank" rel="noreferrer">Telegram alerts</a>}
-          {onchain?.registry && <a className="underline" href={sepoliaAddr(onchain.registry)} target="_blank" rel="noreferrer">Base Sepolia registry</a>}
-          {onchain?.sentinel && <a className="underline" href={lasnaAddr(onchain.sentinel)} target="_blank" rel="noreferrer">Reactive Lasna sentinel</a>}
-        </nav>
+          <Panel className="p-5" id="sec-api">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold">For developers &amp; agents</h2>
+              {agent?.payment ? (
+                <Chip tone="up">✓ x402 live · {agent.payment.price} · {agent.payment.network}</Chip>
+              ) : (
+                <Chip>{agent ? agent.status : '…'}</Chip>
+              )}
+            </div>
+            <p className="mt-1 text-sm text-muted">
+              A pre-trade check for routers, lending protocols and agents. Free JSON API (120 requests/min), or pay per call in USDC with x402 — no key, no account.
+            </p>
+            <div className="relative mt-3">
+              <pre className="overflow-x-auto rounded-lg border border-line bg-bg p-3 pr-20 font-num text-xs">{curlText}</pre>
+              <button onClick={copyCurl} className="btn-3d absolute right-2 top-2 rounded-md border border-line bg-panel px-2 py-1 text-xs">
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            <a href="/developers/" className="mt-3 inline-block text-sm font-semibold text-accent hover:underline">Read the developer docs →</a>
+          </Panel>
+        </div>
+
+        {/* ------------------------------------------------------ integrations */}
+        <Panel className="flex flex-wrap items-center justify-between gap-4 p-5">
+          <div>
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">Using StockGuard data</h2>
+            <p className="mt-1 text-sm">
+              <a className="font-semibold hover:text-accent" href={BLAZE_URL} target="_blank" rel="noreferrer">BlazePhoenix ↗</a>
+              <span className="text-muted"> — independent DEX aggregator, adding the NAV gap as an optional warning next to its quotes.</span>
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <Chip tone="warn">▲ integration in progress</Chip>
+            <a href={TELEGRAM_URL} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">Building on tokenized stocks? Get in touch</a>
+          </div>
+        </Panel>
+      </main>
+
+      {/* ---------------------------------------------------------- footer */}
+      <footer className="border-t border-line">
+        <div className="mx-auto flex max-w-[1360px] flex-wrap items-start justify-between gap-6 px-4 py-8 text-xs text-muted md:px-8">
+          <div className="max-w-xl space-y-2">
+            <div className="flex items-center gap-2 text-txt">
+              <BrandMark size="h-6 w-6" />
+              <span className="font-semibold">StockGuard</span>
+            </div>
+            <p>{board?.disclaimer ?? 'Market-integrity data only. Not trading or investment advice. Coinbase tokenized stocks are not offered to US persons.'}</p>
+            <p>StockGuard does not trade, route orders or hold funds. The on-chain breaker runs on Base Sepolia and Reactive Lasna (testnet). Open source (MIT).</p>
+          </div>
+          <nav className="grid grid-cols-2 gap-x-8 gap-y-1.5">
+            <a className="hover:text-txt" href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub</a>
+            <a className="hover:text-txt" href={DEMO_URL} target="_blank" rel="noreferrer">Demo video (2:51)</a>
+            <a className="hover:text-txt" href={X_URL} target="_blank" rel="noreferrer">X @kailog_dev</a>
+            <a className="hover:text-txt" href={DRILL_VIDEO_URL} target="_blank" rel="noreferrer">Watchdog drill (1:03)</a>
+            <a className="hover:text-txt" href={TELEGRAM_URL} target="_blank" rel="noreferrer">Telegram alerts</a>
+            <a className="hover:text-txt" href="/developers/">Developer docs</a>
+            <a className="hover:text-txt" href="/xl/">X Layer pools</a>
+          </nav>
+        </div>
       </footer>
 
       {open && board && board.rows.some((r) => r.symbol === open) && <AssetPanel symbol={open} board={board} onClose={() => select(null)} />}

@@ -23,7 +23,7 @@ export default {
         warn: 'rgb(var(--c-warn-t) / <alpha-value>)',
       },
       fontFamily: {
-        num: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+        num: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
     },
   },

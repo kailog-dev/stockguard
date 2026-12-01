@@ -6,20 +6,20 @@
   /* Institutional dark palette */
   :root,
   :root[data-theme='dark'] {
-    --c-bg: 20 26 34;
-    --c-panel: 27 35 45;
-    --c-panel2: 36 46 58;
-    --c-line: 47 58 72;
-    --c-txt: 243 245 248;
-    --c-muted: 152 164 179;
-    --c-up: 8 153 129;
-    --c-down: 242 54 69;
+    --c-bg: 11 15 23;
+    --c-panel: 17 24 39;
+    --c-panel2: 22 31 48;
+    --c-line: 31 41 55;
+    --c-txt: 248 250 252;
+    --c-muted: 148 163 184;
+    --c-up: 34 197 94;
+    --c-down: 240 68 56;
     --c-accent: 245 196 81;
-    --c-warn: 255 138 61;
-    --c-up-t: 8 153 129;
-    --c-down-t: 242 54 69;
+    --c-warn: 245 158 11;
+    --c-up-t: 34 197 94;
+    --c-down-t: 248 96 86;
     --c-accent-t: 245 196 81;
-    --c-warn-t: 255 138 61;
+    --c-warn-t: 245 158 11;
     color-scheme: dark;
   }
 
@@ -44,13 +44,14 @@
   body {
     @apply bg-bg text-txt;
     margin: 0;
-    font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: Inter, 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     letter-spacing: -0.01em;
   }
 }
 
 @layer utilities {
   .tnum {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
     font-feature-settings: 'tnum' 1;
