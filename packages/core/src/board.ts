@@ -130,7 +130,14 @@ export function buildBoard(
     };
   });
 
-  rows.sort((a, b) => Math.abs(b.premiumBps ?? -1) - Math.abs(a.premiumBps ?? -1) || a.symbol.localeCompare(b.symbol));
+  // Comparable rows (NAV + DEX) first, widest gap first; rows without a gap follow alphabetically.
+  rows.sort((a, b) => {
+    const ka = a.premiumBps === null ? 1 : 0;
+    const kb = b.premiumBps === null ? 1 : 0;
+    if (ka !== kb) return ka - kb;
+    if (ka === 0) return Math.abs(b.premiumBps as number) - Math.abs(a.premiumBps as number) || a.symbol.localeCompare(b.symbol);
+    return a.symbol.localeCompare(b.symbol);
+  });
   const quoted = rows.filter((r) => r.status === 'OK');
   const worstRow = quoted[0];
 
