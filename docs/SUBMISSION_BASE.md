@@ -57,6 +57,12 @@ Full table in `docs/SUBMISSION_REACTIVE.md`.
 StockGuard is read-only. It does not offer trading, routing or quotes for execution, and it states on every page and
 alert that tokenized stocks are not offered to US persons.
 
+## Build in public — posts so far (newest first)
+
+- Dec 2: "435 listed, only 13 comparable (NAV + live DEX price)" + redesigned board — https://x.com/kailog_dev/status/2127899893364850739
+- Nov 30: BlazePhoenix documents StockGuard as a third-party NAV reference (integration in progress) — https://x.com/kailog_dev/status/2127541002701525039 · https://blazephoenix.xyz/learn/stockguard-nav-reference/
+- Nov 30: Watchdog drill video (fail closed via Reactive Cron) — https://x.com/kailog_dev/status/2127265110276403341
+
 ## Build in public — daily post ideas (25% of the score)
 
 1. Day 1: "Building a NAV-vs-DEX monitor for Base tokenized stocks" + board screenshot.
