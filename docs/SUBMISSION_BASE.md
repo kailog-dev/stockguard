@@ -7,8 +7,8 @@ The x402 agent endpoint is the supporting "agentic" angle; mention it, don't swi
 
 > Tokenized stocks on Base trade 24/7. Their NAV doesn't.
 >
-> StockGuard watches every Coinbase tokenized stock on Base, flags when the DEX price drifts from NAV, alerts on Telegram,
-> and trips an on-chain circuit breaker via @0xReactive — no keeper bot.
+> StockGuard watches Coinbase tokenized stocks on Base, flags when the DEX price drifts from NAV, alerts on Telegram,
+> and keeps an on-chain breaker any contract can read. A @0xReactive watchdog fails closed if updates stop.
 >
 > Live: https://stockguard.dev · Code: https://github.com/kailog-dev/stockguard
 > Demo (2:51): https://youtu.be/vCOzmeiQNus
@@ -42,9 +42,11 @@ pre-trade sanity check.
 - Real alerts posted: 2 on MSTRc, both with on-chain breaker trip + auto-clear (Nov 23 +2.41%, Nov 24 +2.30% / peak +2.83%); tx links in `docs/SUBMISSION_REACTIVE.md`
 
 **What is on-chain?**
-StockGuardRegistry on Base Sepolia (`0xfBF0411b0F2b99680982e3dC69a83B5EF1fb44c4`), DepegSentinelRSC on Reactive Lasna
-(`0xdF847EF0e8454362EaB6F5F4c2b0E235580739DE`), user attestations with a Base Builder Code (ERC-8021). Keeper
-transactions carry no Builder Code.
+StockGuardRegistry on Base Sepolia (`0xfBF0411b0F2b99680982e3dC69a83B5EF1fb44c4`); StockGuardSentinelV2 on Reactive Lasna
+(`0x7e663F6E50EdDF4743228bCBDb621dB722f95C72`), which trips the breaker on a confirmed depeg and also acts as a
+watchdog: if the keeper stops reporting, assets fail closed (drill video: https://youtu.be/FVRd9YFdoyE). The first
+sentinel (`0xdF847EF0e8454362EaB6F5F4c2b0E235580739DE`) is retired. User attestations carry a Base Builder Code
+(ERC-8021); keeper transactions carry none.
 
 **How does a protocol use it? (Programmable Stock Markets)**
 One modifier. [`GuardedVault`](https://sepolia.basescan.org/address/0xe7F8abb356debAD44462fcf1e0B597C4CFFfDA06) on Base Sepolia accepts a tokenized stock as
@@ -57,7 +59,17 @@ Full table in `docs/SUBMISSION_REACTIVE.md`.
 StockGuard is read-only. It does not offer trading, routing or quotes for execution, and it states on every page and
 alert that tokenized stocks are not offered to US persons.
 
+## Ecosystem (honest status)
+
+- BlazePhoenix: published a guide that names StockGuard as a third-party NAV reference; API integration in progress
+  (counted as live only when calls show in `/api/usage`).
+- Stock Jar (Base, group gifts of tokenized stock): after our feedback in the Stocks Maxxing group, said it will look
+  at a "you're paying X% vs the real share" line and asked about the data.
+- ETHGlobal Agentic Markets (Dec 3–6): building a pre-swap check (Uniswap v4 hook + agent flow) on top of the registry.
+
 ## Build in public — posts so far (newest first)
+
+- Dec 2: Joining ETHGlobal Agentic Markets; pre-swap safety check for agents and swaps — https://x.com/kailog_dev/status/2128247164619096498
 
 - Dec 2: "435 listed, only 13 comparable (NAV + live DEX price)" + redesigned board — https://x.com/kailog_dev/status/2127899893364850739
 - Nov 30: BlazePhoenix documents StockGuard as a third-party NAV reference (integration in progress) — https://x.com/kailog_dev/status/2127541002701525039 · https://blazephoenix.xyz/learn/stockguard-nav-reference/
