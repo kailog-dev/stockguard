@@ -61,8 +61,10 @@ alert that tokenized stocks are not offered to US persons.
 
 ## Ecosystem (honest status)
 
-- BlazePhoenix: published a guide that names StockGuard as a third-party NAV reference; API integration in progress
-  (counted as live only when calls show in `/api/usage`).
+- BlazePhoenix: published a guide that names StockGuard as a third-party NAV reference. Live calls now show in
+  `/api/usage` under the self-identified client `blazephoenix`: 535 calls Nov 30 – Dec 3 (102 / 185 / 159 / 89 per
+  day). Nov 29 calls are excluded because our own tests ran that day; sample-code calls (`your-app`, `test`) are
+  never counted.
 - Stock Jar (Base, group gifts of tokenized stock): shipped all three suggestions from our feedback in the Stocks
   Maxxing group, including a "you're paying X% vs the real share" line. That line currently compares against Yahoo's
   last Nasdaq price (their own data, not StockGuard's). The builder said the market-closed flag is "exactly where the
