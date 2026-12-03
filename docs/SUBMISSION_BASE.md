@@ -72,6 +72,7 @@ alert that tokenized stocks are not offered to US persons.
 
 ## Build in public — posts so far (newest first)
 
+- Dec 3: Two real MSTRc depeg alerts while the US market was closed; testnet breaker tripped ~1s later and auto-cleared (video + tx links) — https://x.com/kailog_dev/status/2128501768585981989
 - Dec 2: Joining ETHGlobal Agentic Markets; pre-swap safety check for agents and swaps — https://x.com/kailog_dev/status/2128247164619096498
 
 - Dec 2: "435 listed, only 13 comparable (NAV + live DEX price)" + redesigned board — https://x.com/kailog_dev/status/2127899893364850739
