@@ -63,8 +63,11 @@ alert that tokenized stocks are not offered to US persons.
 
 - BlazePhoenix: published a guide that names StockGuard as a third-party NAV reference; API integration in progress
   (counted as live only when calls show in `/api/usage`).
-- Stock Jar (Base, group gifts of tokenized stock): after our feedback in the Stocks Maxxing group, said it will look
-  at a "you're paying X% vs the real share" line and asked about the data.
+- Stock Jar (Base, group gifts of tokenized stock): shipped all three suggestions from our feedback in the Stocks
+  Maxxing group, including a "you're paying X% vs the real share" line. That line currently compares against Yahoo's
+  last Nasdaq price (their own data, not StockGuard's). The builder said the market-closed flag is "exactly where the
+  gap bites" and plans to evaluate StockGuard's per-symbol endpoint as a second source after the hackathon freeze.
+  Not an integration yet.
 - ETHGlobal Agentic Markets (Dec 3–6): building a pre-swap check (Uniswap v4 hook + agent flow) on top of the registry.
 
 ## Build in public — posts so far (newest first)
