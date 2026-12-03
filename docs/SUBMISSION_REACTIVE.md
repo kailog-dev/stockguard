@@ -139,6 +139,26 @@ On 2026-11-24 02:26 UTC, after the US close, the NAV was frozen and MSTRc's Base
 This is the case the project exists for: outside market hours the reference price cannot move, so only the DEX side can
 drift, and an LP or lending protocol has no live NAV to fall back on.
 
+
+## Two more real events, Dec 3 (live data, testnet breaker)
+
+Both happened with the US market closed, on MSTRc's Aerodrome pool (about $372k liquidity). Same path as above:
+confirmed on consecutive checks → `reportMarket` → `DepegAlertEmitted` → the sentinel's callback trips the breaker → the
+real price comes back and the breaker clears. No drill input.
+
+| Time (UTC) | Step | Tx |
+| --- | --- | --- |
+| 09:56:14 | `DepegAlertEmitted`, −3.98% vs NAV | [`0xe1e2fbd4…0d88`](https://sepolia.basescan.org/tx/0xe1e2fbd4b7e46ab1e0d1500ab4f3b00f042895f201f796910e484aafe5ac0d88) |
+| 09:56:15 | `CircuitBreakerTriggered` (1 s later) | [`0x0924d48e…46a2`](https://sepolia.basescan.org/tx/0x0924d48ef5425f6d9421c1d6e843d6a32f92bf5c74d340da442963fac05046a2) |
+| 10:03:15 | `CircuitBreakerCleared` (back near NAV, +0.06%) | [`0xa0876174…6fc4`](https://sepolia.basescan.org/tx/0xa0876174870ed94470958baa17b7d647fddb43ce92aa54de77f32417a8c06fc4) |
+| 12:12:18 | `DepegAlertEmitted`, −2.09% (peak −4.11%) | [`0x3d254ebe…0f67`](https://sepolia.basescan.org/tx/0x3d254ebeae04a325d4a584c0eb90d5fc9d515aa919a91e009e507f63d7900f67) |
+| 12:12:19 | `CircuitBreakerTriggered` (1 s later) | [`0xf7dd0b9e…d9a2`](https://sepolia.basescan.org/tx/0xf7dd0b9e8ab7350b5c522504f072cb6fe97276fba8db0a2b0dbced79cdafd9a2) |
+| 12:17:21 | `CircuitBreakerCleared` (−0.46%) | [`0x1bf1685c…86c3`](https://sepolia.basescan.org/tx/0x1bf1685cc8f2a484d23fe481e8f077d762705129098169b6525b62a9e41d86c3) |
+
+Every registry event can be listed with `node scripts/onchain-incidents.mjs`. On Base Sepolia that shows 4 real depegs
+(Nov 23, Nov 24, Dec 3 ×2), each tripped and cleared, plus the drills documented in this file: 7 synthetic depegs on AAPLc
+(Nov 22, Nov 27) and the watchdog drill of Nov 28 (breaker tripped with 0 bps on both assets when reports stopped).
+
 ## The breaker stops money at a consumer contract (GuardedVault, Nov 27 drill)
 
 [`GuardedVault`](https://sepolia.basescan.org/address/0xe7F8abb356debAD44462fcf1e0B597C4CFFfDA06) is an example lending-style consumer on Base Sepolia
