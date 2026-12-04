@@ -13,7 +13,7 @@ const EVENTS = [
   parseAbiItem('event CircuitBreakerTriggered(address indexed asset, uint256 depegBps, address indexed triggeredBy, uint256 timestamp)'),
   parseAbiItem('event CircuitBreakerCleared(address indexed asset, uint256 timestamp)'),
 ];
-const NAMES = { '0xb2000000000000000000004884b426556b92883d': 'MSTRc', '0xb200000000000000000000c2e324d24d7eecd1fb': 'AAPLc' };
+const NAMES = { '0xb2000000000000000000004884b426556b92883d': 'MSTRc', '0xb200000000000000000000c2e324d24d7eecd1fb': 'AAPLc', '0xb2000000000000000000004aff16039ba04bdfbc': 'INTCc' };
 
 // Public RPCs cap eth_getLogs ranges differently; shrink the window when one says so.
 async function scan(rpc) {
