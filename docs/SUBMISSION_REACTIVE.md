@@ -158,8 +158,9 @@ real price comes back and the breaker clears. No drill input.
 ## Fifth real event, Dec 4: a premium on INTCc (still held)
 
 First real event on a second asset, and the first premium (token above NAV) since Nov 24: INTCc on its Aerodrome pool
-(about $232k liquidity), US market closed. The gap widened after the trip (2.64% at 14:10 UTC), so the breaker is
-still active; it clears only after a real report back near NAV. Holding is the intended behaviour.
+(about $232k liquidity), US market closed. The gap kept widening after the trip (peak +6.11%), so the breaker held
+for 11 h 27 min and auto-cleared only after the US open brought the price back near NAV (+0.91%, about 16:22 UTC).
+Holding through the whole gap is the intended behaviour.
 
 | Time (UTC) | Step | Tx |
 | --- | --- | --- |
@@ -167,7 +168,7 @@ still active; it clears only after a real report back near NAV. Holding is the i
 | Dec 4 04:54:56 | `CircuitBreakerTriggered` (1 s later) | [`0xc7b35bfb…b4e0`](https://sepolia.basescan.org/tx/0xc7b35bfb0e2958dfb6672ccded599c22758641c2266569f34ecc508de9d9b4e0) |
 
 Every registry event can be listed with `node scripts/onchain-incidents.mjs`. On Base Sepolia that shows 5 real depegs
-(MSTRc Nov 23, Nov 24, Dec 3 ×2, each tripped and cleared; INTCc Dec 4, tripped and still held), plus the drills documented in this file: 7 synthetic depegs on AAPLc
+(MSTRc Nov 23, Nov 24, Dec 3 ×2, each tripped and cleared; INTCc Dec 4, held 11 h 27 min and cleared), plus the drills documented in this file: 7 synthetic depegs on AAPLc
 (Nov 22, Nov 27) and the watchdog drill of Nov 28 (breaker tripped with 0 bps on both assets when reports stopped).
 
 ## The breaker stops money at a consumer contract (GuardedVault, Nov 27 drill)
