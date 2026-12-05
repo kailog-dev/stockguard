@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>StockGuard SwapCheck — a Uniswap v4 hook that refuses unsafe stock-token swaps</title>
+<meta name="description" content="Live demo: a Uniswap v4 hook on Base Sepolia that checks StockGuard before every swap and refuses when a tokenized stock is off NAV, its breaker is tripped, or its data is stale." />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<style>
+  :root {
+    --bg: #0b0d10; --panel: #12161b; --line: #222932; --text: #e6e9ee; --dim: #8b95a3; --faint: #5a6472;
+    --ok: #3ccf8e; --warn: #f2b84b; --bad: #ff5c5c;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: inherit; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+  .brand img { padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  .tag { font: 500 11px/1 system-ui; color: var(--dim); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; margin-left: 6px; vertical-align: 3px; }
+  .lede { color: var(--dim); max-width: 780px; margin: 12px 0 0; }
+  .lede b { color: var(--text); font-weight: 600; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 36px 0 12px; font-weight: 600; }
+  .status { font-family: var(--mono); font-size: 12.5px; color: var(--dim); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--faint); vertical-align: 1px; }
+  .live .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(60,207,142,.15); }
+
+  .pools { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .card h3 { margin: 0; font-size: 16px; font-family: var(--mono); }
+  .card .sub { color: var(--dim); font-size: 13px; margin: 2px 0 12px; }
+  .verdict { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); margin-bottom: 12px; }
+  .verdict b { font-size: 18px; letter-spacing: .01em; }
+  .verdict span { color: var(--dim); font-size: 13.5px; }
+  .v-ok { border-color: rgba(60,207,142,.45); background: rgba(60,207,142,.07); } .v-ok b { color: var(--ok); }
+  .v-bad { border-color: rgba(255,92,92,.45); background: rgba(255,92,92,.07); } .v-bad b { color: var(--bad); }
+  .v-warn { border-color: rgba(242,184,75,.45); background: rgba(242,184,75,.07); } .v-warn b { color: var(--warn); }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 12px; font-size: 13.5px; }
+  dt { color: var(--dim); } dd { margin: 0; font-family: var(--mono); }
+  button { font: 600 13.5px system-ui; color: var(--text); background: #1b222b; border: 1px solid #2f3946; border-radius: 8px; padding: 9px 12px; cursor: pointer; }
+  button:hover { border-color: #4a5868; } button:disabled { opacity: .5; cursor: wait; }
+  .sim { margin-top: 10px; font-family: var(--mono); font-size: 12.5px; color: var(--dim); white-space: pre-wrap; word-break: break-word; min-height: 1.4em; }
+  .sim.ok { color: var(--ok); } .sim.bad { color: var(--bad); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 9px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  td.mono, .mono { font-family: var(--mono); font-size: 12.5px; }
+  .tbl { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px 8px; overflow-x: auto; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  ol.rules { margin: 0; padding-left: 20px; } ol.rules li { margin: 4px 0; }
+  .note { color: var(--dim); font-size: 13px; }
+  footer { margin-top: 44px; color: var(--faint); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="/"><img src="/logo-mark.svg" width="30" height="30" alt="" /><h1>StockGuard SwapCheck<span class="tag">Uniswap v4 hook · Base Sepolia</span></h1></a>
+    <div class="status" id="status"><span class="dot"></span>connecting…</div>
+  </header>
+  <p class="lede">Tokenized stocks trade 24/7 on Base, but the real share only trades during US market hours. At night and on weekends the token can drift several percent from its real value (NAV). <b>SwapCheck is a Uniswap v4 hook that asks StockGuard before every swap and refuses the swap when the price is not safe to trade on.</b> Everything below is read live from the chain in your browser.</p>
+
+  <h2>Live pools</h2>
+  <div class="pools" id="pools"></div>
+  <p class="note">Test tokens only (no value). Each pool is gated by the live StockGuard verdict of the <b>real</b> Coinbase tokenized stock it mirrors. “Simulate a swap” runs the real swap as a read-only call (eth_call): no wallet, no transaction.</p>
+
+  <h2>The rule the hook enforces</h2>
+  <div class="card">
+    <ol class="rules">
+      <li>Pool not registered with the hook → <span class="bad">refuse</span> (<span class="mono">PoolNotGuarded</span>)</li>
+      <li>Stock unknown to the StockGuard registry → <span class="bad">refuse</span> (<span class="mono">AssetNotRegistered</span>)</li>
+      <li>No trusted report in the last 30 minutes → <span class="bad">refuse</span> (<span class="mono">StatusStale</span>). No data is treated as unsafe.</li>
+      <li>Circuit breaker tripped → <span class="bad">refuse</span> (<span class="mono">BreakerActive</span>)</li>
+      <li>Gap vs NAV of 2% or more, or not the official issuer → <span class="bad">refuse</span> (<span class="mono">AssetUnhealthy</span>)</li>
+    </ol>
+    <p class="note" style="margin:10px 0 0">Only swaps are gated. Liquidity providers can always withdraw. The hook never touches balances or fees and holds no funds. Agents and UIs can call <span class="mono">preview(poolKey)</span> to get the same verdict before signing anything.</p>
+  </div>
+
+  <h2>Real transactions (no drill input)</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>When (UTC)</th><th>Pool</th><th>Result</th><th>Why</th><th>Tx</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">Dec 4 ~15:55</td><td class="mono">tUSDC/tINTCc</td><td class="bad">Refused</td><td>Real INTCc breaker on: tripped at 04:54 UTC on a +2.01% premium, peak +6.11%, held 11 h 27 min. Revert: <span class="mono">BreakerActive(INTCc, 201 bps)</span></td><td class="mono"><a href="https://sepolia.basescan.org/tx/0x2e49344f768487ff5045194034be973a13d6bd55eec04bcd7806a6b5ea75b910" target="_blank" rel="noopener">0x2e49…b910</a></td></tr>
+      <tr><td class="mono">Dec 4 18:39</td><td class="mono">tUSDC/tMSTRc</td><td class="ok">Allowed</td><td>MSTRc grade A, gap 0.03%, report 198 s old. Hook emitted <span class="mono">SwapChecked</span></td><td class="mono"><a href="https://sepolia.basescan.org/tx/0x060a859bb3aebe886abf111c42a4dba7c3e9780e6d94e619698cb9765d443a9d" target="_blank" rel="noopener">0x060a…3a9d</a></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Swaps the hook let through (live from chain)</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Block</th><th>Stock verdict</th><th>Grade</th><th>Gap</th><th>Report age</th><th>Tx</th></tr></thead>
+    <tbody id="events"><tr><td colspan="6" class="note">loading…</td></tr></tbody>
+  </table></div>
+
+  <h2>Contracts</h2>
+  <div class="tbl"><table><tbody>
+    <tr><td>StockGuardHook (new, this hackathon)</td><td class="mono"><a href="https://sepolia.basescan.org/address/0x383ce5670C25933251abd94eDa310855d5d80080" target="_blank" rel="noopener">0x383ce5670C25933251abd94eDa310855d5d80080</a></td></tr>
+    <tr><td>StockGuardRegistry (pre-existing)</td><td class="mono"><a href="https://sepolia.basescan.org/address/0xfBF0411b0F2b99680982e3dC69a83B5EF1fb44c4#events" target="_blank" rel="noopener">0xfBF0411b0F2b99680982e3dC69a83B5EF1fb44c4</a></td></tr>
+    <tr><td>Uniswap v4 PoolManager (official)</td><td class="mono">0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408</td></tr>
+    <tr><td>Source and tests</td><td><a href="https://github.com/kailog-dev/stockguard/blob/main/contracts/src/eth/StockGuardHook.sol" target="_blank" rel="noopener">StockGuardHook.sol</a> · <a href="https://github.com/kailog-dev/stockguard/blob/main/contracts/test/eth/StockGuardHook.t.sol" target="_blank" rel="noopener">tests vs the real PoolManager</a> · <a href="https://github.com/kailog-dev/stockguard/blob/main/docs/ethglobal/DEPLOYMENTS.md" target="_blank" rel="noopener">DEPLOYMENTS.md</a></td></tr>
+  </tbody></table></div>
+
+  <footer>Testnet demo. Market data only, not trading or investment advice. Coinbase tokenized stocks are not offered to US persons. Live board: <a href="/">stockguard.dev</a></footer>
+</div>
+
+<script>
+const RPCS = ['https://base-sepolia-rpc.publicnode.com', 'https://sepolia.base.org'];
+const HOOK = '0x383ce5670C25933251abd94eDa310855d5d80080';
+const SWAP_ROUTER = '0x8B5bcC363ddE2614281aD875bad385E0A785D3B9';
+const SIM_FROM = '0x54Ae11c2303B019006a16E5E85bC9F92b79397aA'; // holds the test tokens and router approvals
+const DEPLOY_BLOCK = 67386670;
+const TOPIC_SWAP_CHECKED = '0xc65aac0cd483bfbd71a105e2e65aa5bb261847868a6eb79e6bdeb518c493a410';
+const MAX_AGE = 1800;
+
+const POOLS = [
+  { label: 'tMSTRc / tUSDC', stock: 'MSTRc', name: 'Strategy Inc.',
+    preview: '0x4fb375ba000000000000000000000000876ea37275003adbab11a65334e957ee47c33ffc000000000000000000000000aba5b7efb5cc5ded3c1d1e064b37f1ef01ce08bc0000000000000000000000000000000000000000000000000000000000000bb8000000000000000000000000000000000000000000000000000000000000003c000000000000000000000000383ce5670c25933251abd94eda310855d5d80080',
+    swap: '0x2229d0b4000000000000000000000000876ea37275003adbab11a65334e957ee47c33ffc000000000000000000000000aba5b7efb5cc5ded3c1d1e064b37f1ef01ce08bc0000000000000000000000000000000000000000000000000000000000000bb8000000000000000000000000000000000000000000000000000000000000003c000000000000000000000000383ce5670c25933251abd94eda310855d5d800800000000000000000000000000000000000000000000000000000000000000001fffffffffffffffffffffffffffffffffffffffffffffffff21f494c589c000000000000000000000000000000000000000000000000000000000001000276a40000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001600000000000000000000000000000000000000000000000000000000000000000' },
+  { label: 'tINTCc / tUSDC', stock: 'INTCc', name: 'Intel Corporation',
+    preview: '0x4fb375ba000000000000000000000000876ea37275003adbab11a65334e957ee47c33ffc000000000000000000000000f866c0362aff1c463d44f4c24406580b0046de8a0000000000000000000000000000000000000000000000000000000000000bb8000000000000000000000000000000000000000000000000000000000000003c000000000000000000000000383ce5670c25933251abd94eda310855d5d80080',
+    swap: '0x2229d0b4000000000000000000000000876ea37275003adbab11a65334e957ee47c33ffc000000000000000000000000f866c0362aff1c463d44f4c24406580b0046de8a0000000000000000000000000000000000000000000000000000000000000bb8000000000000000000000000000000000000000000000000000000000000003c000000000000000000000000383ce5670c25933251abd94eda310855d5d800800000000000000000000000000000000000000000000000000000000000000001fffffffffffffffffffffffffffffffffffffffffffffffff21f494c589c000000000000000000000000000000000000000000000000000000000001000276a40000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001600000000000000000000000000000000000000000000000000000000000000000' },
+];
+
+const REASONS = ['ALLOWED', 'POOL NOT GUARDED', 'NOT REGISTERED', 'DATA STALE', 'BREAKER ACTIVE', 'GAP TOO WIDE'];
+const GRADES = ['Unverified', 'A', 'B', 'C', 'Critical'];
+const ERRORS = {
+  '0xed0fda3e': 'PoolNotGuarded', '0x1a2a9e87': 'AssetNotRegistered', '0x5475cc06': 'StatusStale',
+  '0xfafc3d86': 'BreakerActive', '0xb54992ae': 'AssetUnhealthy',
+};
+
+let rpcIdx = 0;
+async function rpc(method, params) {
+  for (let tries = 0; tries < RPCS.length; tries++) {
+    const url = RPCS[(rpcIdx + tries) % RPCS.length];
+    try {
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+      const j = await r.json();
+      if (j.error && !(j.error.data && method === 'eth_call')) throw Object.assign(new Error(j.error.message), { rpcError: j.error });
+      rpcIdx = (rpcIdx + tries) % RPCS.length;
+      return j;
+    } catch (e) { if (e.rpcError) throw e; /* network error: try next RPC */ }
+  }
+  throw new Error('all RPCs unreachable');
+}
+
+const word = (hex, i) => hex.slice(2 + i * 64, 2 + (i + 1) * 64);
+const big = (w) => BigInt('0x' + w);
+const addr = (w) => '0x' + w.slice(24);
+const bps = (n) => (Number(n) / 100).toFixed(2) + '%';
+const age = (s) => s > 10n ** 12n ? 'never' : s < 120n ? `${s} s` : s < 7200n ? `${s / 60n} min` : `${(Number(s) / 3600).toFixed(1)} h`;
+const short = (h) => h.slice(0, 6) + '…' + h.slice(-4);
+
+function decodeRevert(data) {
+  if (!data || data === '0x') return 'reverted (no reason)';
+  let sel = data.slice(0, 10);
+  let body = '0x' + data.slice(10);
+  if (sel === '0x90bfb865') { // WrappedError(address target, bytes4 selector, bytes reason, bytes details)
+    const off = Number(big(word(body, 2))) / 32;
+    const len = Number(big(word(body, off)));
+    const reason = '0x' + body.slice(2 + (off + 1) * 64, 2 + (off + 1) * 64 + len * 2);
+    sel = reason.slice(0, 10); body = '0x' + reason.slice(10);
+  }
+  const name = ERRORS[sel];
+  if (!name) return 'reverted: ' + sel;
+  if (name === 'StatusStale') return `${name}: last report ${age(big(word(body, 1)))} ago (max ${Number(big(word(body, 2))) / 60} min)`;
+  if (name === 'BreakerActive') return `${name}: breaker tripped at ${bps(big(word(body, 1)))} off NAV`;
+  if (name === 'AssetUnhealthy') return `${name}: grade ${GRADES[Number(big(word(body, 1)))]}, gap ${bps(big(word(body, 2)))}`;
+  return name;
+}
+
+function render(pool, v) {
+  const cls = v.reason === 0 ? 'v-ok' : v.reason === 3 ? 'v-warn' : 'v-bad';
+  const why = v.reason === 0 ? 'a swap in this pool would go through'
+    : v.reason === 3 ? 'no fresh report, so the hook fails closed'
+    : v.reason === 4 ? 'the real stock’s circuit breaker is tripped'
+    : v.reason === 5 ? 'the real stock is 2%+ off NAV'
+    : 'the hook would refuse';
+  pool.el.querySelector('.verdict').className = 'verdict ' + cls;
+  pool.el.querySelector('.verdict').innerHTML = `<b>${v.reason === 0 ? 'SWAP ALLOWED' : 'SWAP REFUSED'}</b><span>${REASONS[v.reason]} · ${why}</span>`;
+  pool.el.querySelector('dl').innerHTML = `
+    <dt>Mirrors</dt><dd>${pool.stock} (${pool.name})</dd>
+    <dt>Grade</dt><dd>${GRADES[v.grade] ?? v.grade}</dd>
+    <dt>Gap vs NAV</dt><dd>${bps(v.depegBps)} <span class="note">(last trusted report)</span></dd>
+    <dt>Report age</dt><dd>${age(v.reportAge)} <span class="note">(limit 30 min)</span></dd>
+    <dt>Now, off-chain</dt><dd class="live-gap">…</dd>`;
+}
+
+async function refreshPool(pool) {
+  const r = await rpc('eth_call', [{ to: HOOK, data: pool.preview }, 'latest']);
+  const h = r.result;
+  render(pool, { reason: Number(big(word(h, 0))), asset: addr(word(h, 1)), grade: Number(big(word(h, 2))), depegBps: big(word(h, 3)), reportAge: big(word(h, 4)) });
+  try {
+    const a = await fetch(`/api/assets/${pool.stock}?client=swapcheck-demo`).then((x) => x.json());
+    const p = a?.row?.premiumBps ?? a?.premiumBps;
+    pool.el.querySelector('.live-gap').textContent = p == null ? 'n/a' : `${p > 0 ? '+' : ''}${(p / 100).toFixed(2)}%${a?.marketClosed ? ' · US market closed' : ' · US market open'}`;
+  } catch { pool.el.querySelector('.live-gap').textContent = 'n/a'; }
+}
+
+async function simulate(pool, btn) {
+  const out = pool.el.querySelector('.sim');
+  btn.disabled = true; out.className = 'sim'; out.textContent = 'running the swap as eth_call…';
+  try {
+    const r = await rpc('eth_call', [{ from: SIM_FROM, to: SWAP_ROUTER, data: pool.swap, gas: '0x7a120' }, 'latest']);
+    if (r.error) { out.className = 'sim bad'; out.textContent = 'Refused by the hook → ' + decodeRevert(r.error.data); }
+    else { out.className = 'sim ok'; out.textContent = 'Would pass: the hook checked StockGuard and let the swap through.'; }
+  } catch (e) { out.className = 'sim bad'; out.textContent = 'RPC error: ' + e.message; }
+  btn.disabled = false;
+}
+
+async function loadEvents() {
+  const tb = document.getElementById('events');
+  try {
+    const r = await rpc('eth_getLogs', [{ address: HOOK, topics: [TOPIC_SWAP_CHECKED], fromBlock: '0x' + DEPLOY_BLOCK.toString(16), toBlock: 'latest' }]);
+    const logs = (r.result || []).slice(-10).reverse();
+    if (!logs.length) { tb.innerHTML = '<tr><td colspan="6" class="note">none yet</td></tr>'; return; }
+    tb.innerHTML = logs.map((l) => {
+      const stock = '0x' + l.topics[2].slice(26);
+      const sym = stock.toLowerCase().endsWith('883d') ? 'MSTRc' : stock.toLowerCase().endsWith('dfbc') ? 'INTCc' : short(stock);
+      return `<tr><td class="mono">${parseInt(l.blockNumber, 16)}</td><td class="mono">${sym}</td><td>${GRADES[Number(big(word(l.data, 0)))]}</td>
+        <td class="mono">${bps(big(word(l.data, 1)))}</td><td class="mono">${age(big(word(l.data, 2)))}</td>
+        <td class="mono"><a href="https://sepolia.basescan.org/tx/${l.transactionHash}" target="_blank" rel="noopener">${short(l.transactionHash)}</a></td></tr>`;
+    }).join('');
+  } catch (e) { tb.innerHTML = `<tr><td colspan="6" class="note">could not load events (${e.message})</td></tr>`; }
+}
+
+function mount() {
+  const host = document.getElementById('pools');
+  for (const pool of POOLS) {
+    pool.el = document.createElement('div');
+    pool.el.className = 'card';
+    pool.el.innerHTML = `<h3>${pool.label}</h3><div class="sub">gated by the live ${pool.stock} verdict</div>
+      <div class="verdict"><b>…</b></div><dl></dl><button>Simulate a swap now</button><div class="sim"></div>`;
+    pool.el.querySelector('button').onclick = (e) => simulate(pool, e.target);
+    host.appendChild(pool.el);
+  }
+}
+
+async function tick() {
+  const st = document.getElementById('status');
+  try {
+    const b = await rpc('eth_blockNumber', []);
+    await Promise.all(POOLS.map(refreshPool));
+    st.className = 'status live';
+    st.innerHTML = `<span class="dot"></span>Base Sepolia · block ${parseInt(b.result, 16)} · ${new Date().toUTCString().slice(17, 25)} UTC`;
+  } catch (e) {
+    st.className = 'status'; st.innerHTML = `<span class="dot"></span>chain unreachable, retrying (${e.message})`;
+  }
+}
+
+mount();
+tick(); loadEvents();
+setInterval(tick, 20000);
+setInterval(loadEvents, 60000);
+</script>
+</body>
+</html>
