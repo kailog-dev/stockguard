@@ -26,6 +26,34 @@ StockGuard watches every official tokenized stock on Base and shows, live:
 
 StockGuard is read-only. It does not trade, quote for execution, route orders or hold funds.
 
+## ETHGlobal Agentic Markets (Dec 3–6, 2026): SwapCheck, a Uniswap v4 hook
+
+**Live demo:** https://stockguard.dev/swapcheck · **Track:** Continuity · **Uniswap feedback:** [`FEEDBACK.md`](FEEDBACK.md)
+
+Everything above existed before the event (git tag [`pre-ethglobal`](https://github.com/kailog-dev/stockguard/tree/pre-ethglobal),
+Dec 2). New at the hackathon: the registry already knew when a stock token was unsafe, but nothing stopped a swap from
+happening anyway. SwapCheck moves the check to the moment of the trade.
+
+| | Before Dec 3 (pre-existing) | New at the hackathon |
+| --- | --- | --- |
+| Signal | NAV vs DEX monitor, alerts, `StockGuardRegistry`, Reactive breaker | used as-is |
+| Enforcement | `isHealthy()` view, `GuardedVault` example | **`StockGuardHook`**: a Uniswap v4 hook that refuses the swap itself |
+| Agents | x402 risk API | **`preview(poolKey)`**: same verdict as the hook, readable before signing |
+| Proof | breaker trips on Base Sepolia | real refused and allowed swaps through the official v4 PoolManager |
+
+Where to look in the code:
+- The rule (one source of truth for the hook and `preview`): [`_verdict()` L178–L207](https://github.com/kailog-dev/stockguard/blob/main/contracts/src/eth/StockGuardHook.sol#L178-L207)
+- The swap gate: [`beforeSwap()` L210–L227](https://github.com/kailog-dev/stockguard/blob/main/contracts/src/eth/StockGuardHook.sol#L210-L227), typed refusal reasons at [L86–L90](https://github.com/kailog-dev/stockguard/blob/main/contracts/src/eth/StockGuardHook.sol#L86-L90)
+- Permissions (beforeSwap only, never touches balances or fees): [`getHookPermissions()`](https://github.com/kailog-dev/stockguard/blob/main/contracts/src/eth/StockGuardHook.sol#L127-L129)
+- Tests against the real `PoolManager` (23, including the Dec 3 incident replayed): [`StockGuardHook.t.sol`](contracts/test/eth/StockGuardHook.t.sol)
+- Deploy script and addresses, plus the real txs: [`DeploySwapCheck.s.sol`](contracts/script/eth/DeploySwapCheck.s.sol), [`docs/ethglobal/DEPLOYMENTS.md`](docs/ethglobal/DEPLOYMENTS.md)
+
+A swap is refused when the pool is not registered, the stock is unknown, the last trusted report is older than 30 minutes
+(no data counts as unsafe), the breaker is tripped, or the gap vs NAV is 2% or more. Liquidity providers can always exit.
+Testnet only: the demo pools trade valueless test tokens gated by the live verdict of the real stock they mirror.
+
+AI usage is disclosed per file in [`docs/ethglobal/AI_USAGE.md`](docs/ethglobal/AI_USAGE.md); specs are in `docs/ethglobal/`.
+
 ## Architecture
 
 ```
