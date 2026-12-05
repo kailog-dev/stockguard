@@ -38,6 +38,8 @@ const mirror = createMirror(cfg.onchain);
 const sentinelWatch = createSentinelWatch(cfg);
 const once = process.argv.includes('--once');
 const lastHeartbeat = new Map<string, number>();
+/** Same as the registry's alertThresholdBps (2.00%). Heartbeats are skipped at or above it. */
+const HEARTBEAT_MAX_DEPEG_BPS = 200;
 
 async function handleEvent(e: AlertEvent, board: BoardSnapshot) {
   const r = e.row;
@@ -83,6 +85,10 @@ async function heartbeats(board: BoardSnapshot) {
   for (const sym of cfg.onchain.heartbeatSymbols) {
     const row = board.rows.find((r) => r.symbol.toUpperCase() === sym);
     if (!row || row.status !== 'OK') continue;
+    // A heartbeat for an asset that is still off NAV would emit DepegAlertEmitted again, which makes the Reactive
+    // sentinel re-trip the breaker and spend lREACT every 15 minutes. The breaker from the original alert already
+    // holds (the v4 hook checks the breaker before staleness), and RECOVERED reports when the price comes back.
+    if (row.depegBps != null && row.depegBps >= HEARTBEAT_MAX_DEPEG_BPS) continue;
     if (Date.now() - (lastHeartbeat.get(row.symbol) ?? 0) < due) continue;
     try {
       await mirror.report(row, 'HEARTBEAT');
