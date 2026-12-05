@@ -1,7 +1,7 @@
 # X Layer tape-out runbook (StockGuard routing circuit)
 
 Mainnet, real funds, irreversible. Run each step, read its output, then go to the next.
-Signing uses the Foundry keystore `stockguard-deployer`; the key never appears in a command or a file.
+Signing uses the Foundry keystore `xlayer-deployer` (0x39cb…3f3a), a mainnet-only wallet. It is NOT the Base Sepolia keeper key on the server; the key never appears in a command or a file.
 
 ## Cost (read on-chain Dec 2, 2026 with `scripts/xl/check-tapeout-fees.mjs`)
 
@@ -19,7 +19,7 @@ Signing uses the Foundry keystore `stockguard-deployer`; the key never appears i
 ```
 cd ~/Desktop/stockguard-suite
 export XL=https://rpc.xlayer.tech
-export ME=0x54Ae11c2303B019006a16E5E85bC9F92b79397aA
+export ME=0x39cbeeac0a60115ef212c845cb382a5664af3f3a
 export FACTORY=0x1f09DAeFA827f02CBb40967cc91b259763760761
 export BEM=0x60e62Efa9405d6873C5deaBD4E6CC91c25363952
 export NETLIST=0x0000000400000500000006000006000000070000090000000800000a00000002000002000000030000030000000c00000d0000000e00000e0000000b00000b0000000f000010000000040000040000001200000900000011000011000000140000130000001400001400000015000015
@@ -35,8 +35,8 @@ Stop if any check fails or a fee changed.
 ## 1. Create the StockGuard processor
 
 ```
-cast send $BEM "approve(address,uint256)" $FACTORY 10000000 --account stockguard-deployer --rpc-url $XL
-cast send $FACTORY "createCPU(string,string,string,uint256,uint256)" "StockGuard" "SGRD" "Routing rule for tokenized-stock pools on X Layer. Facts in, verdict out." 1000 0 --account stockguard-deployer --rpc-url $XL
+cast send $BEM "approve(address,uint256)" $FACTORY 10000000 --account xlayer-deployer --rpc-url $XL
+cast send $FACTORY "createCPU(string,string,string,uint256,uint256)" "StockGuard" "SGRD" "Routing rule for tokenized-stock pools on X Layer. Facts in, verdict out." 1000 0 --account xlayer-deployer --rpc-url $XL
 ```
 
 Copy the transaction hash from the second command, then:
@@ -53,15 +53,15 @@ result. If it prints nothing, stop and send the receipt for review before spendi
 ## 2. Mint 16 NAND
 
 ```
-cast send $BEM "approve(address,uint256)" $TR 1000000 --account stockguard-deployer --rpc-url $XL
-cast send $TR "mint(uint256,uint256)" 0 16 --account stockguard-deployer --rpc-url $XL
+cast send $BEM "approve(address,uint256)" $TR 1000000 --account xlayer-deployer --rpc-url $XL
+cast send $TR "mint(uint256,uint256)" 0 16 --account xlayer-deployer --rpc-url $XL
 cast call $TR "balanceOf(address,uint256)(uint256)" $ME 0 --rpc-url $XL   # must be 16
 ```
 
 ## 3. Tape out
 
 ```
-cast send $CPU "tapeout(bytes,uint32,uint32)" $NETLIST 6 2 --value 0.0013ether --account stockguard-deployer --rpc-url $XL
+cast send $CPU "tapeout(bytes,uint32,uint32)" $NETLIST 6 2 --value 0.0013ether --account xlayer-deployer --rpc-url $XL
 node scripts/xl/tapeout-verify.mjs circuit $CPU           # prints the circuit id
 export ID=<circuit id>
 node scripts/xl/tapeout-verify.mjs verify $CPU $ID         # must print 64/64; copy the 4 demo evals
@@ -72,9 +72,9 @@ node scripts/xl/tapeout-verify.mjs verify $CPU $ID         # must print 64/64; c
 ```
 cd contracts
 forge test --match-path test/xl/RouteGuard.t.sol           # 13 tests must pass
-forge create src/xl/RouteGuard.sol:RouteGuard --constructor-args $CPU $ID 0x2dd9f975dc370f9d0042afba0587792c4cbc074de593b472c71d798aad9fbe7e 7200 --account stockguard-deployer --rpc-url $XL --broadcast
+forge create src/xl/RouteGuard.sol:RouteGuard --constructor-args $CPU $ID 0x2dd9f975dc370f9d0042afba0587792c4cbc074de593b472c71d798aad9fbe7e 7200 --account xlayer-deployer --rpc-url $XL --broadcast
 export RG=<deployed address>
-cast send $RG "setReporter(address,bool)" $ME true --account stockguard-deployer --rpc-url $XL
+cast send $RG "setReporter(address,bool)" $ME true --account xlayer-deployer --rpc-url $XL
 cd ..
 ```
 
@@ -87,7 +87,7 @@ Pick four real pools from `https://stockguard.dev/api/xl` with different verdict
 UNTRUSTED 1, THIN 2, GAP 4, CONFIRMED 8, CLOSED 16, STALE 32 (add them up).
 
 ```
-cast send $RG "report(address,uint8)" <pool> <signals> --account stockguard-deployer --rpc-url $XL
+cast send $RG "report(address,uint8)" <pool> <signals> --account xlayer-deployer --rpc-url $XL
 cast call $RG "verdictOf(address)(uint8)" <pool> --rpc-url $XL    # 0 DO_NOT_ROUTE, 1 CAUTION, 2 ROUTE_OK
 cast call $RG "netlistIntact()(bool)" --rpc-url $XL              # true
 ```
