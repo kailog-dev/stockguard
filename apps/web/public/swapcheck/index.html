@@ -214,8 +214,17 @@ async function simulate(pool, btn) {
 async function loadEvents() {
   const tb = document.getElementById('events');
   try {
-    const r = await rpc('eth_getLogs', [{ address: HOOK, topics: [TOPIC_SWAP_CHECKED], fromBlock: '0x' + DEPLOY_BLOCK.toString(16), toBlock: 'latest' }]);
-    const logs = (r.result || []).slice(-10).reverse();
+    // public RPCs cap eth_getLogs ranges, so walk from the deploy block in chunks
+    const head = parseInt((await rpc('eth_blockNumber', [])).result, 16);
+    const STEP = 45000;
+    let all = [];
+    for (let from = DEPLOY_BLOCK; from <= head; from += STEP) {
+      const to = Math.min(from + STEP - 1, head);
+      const r = await rpc('eth_getLogs', [{ address: HOOK, topics: [TOPIC_SWAP_CHECKED], fromBlock: '0x' + from.toString(16), toBlock: '0x' + to.toString(16) }]);
+      if (r.error) throw new Error(r.error.message);
+      all = all.concat(r.result || []);
+    }
+    const logs = all.slice(-10).reverse();
     if (!logs.length) { tb.innerHTML = '<tr><td colspan="6" class="note">none yet</td></tr>'; return; }
     tb.innerHTML = logs.map((l) => {
       const stock = '0x' + l.topics[2].slice(26);
