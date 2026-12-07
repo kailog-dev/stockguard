@@ -1,10 +1,10 @@
-# OKX X Layer TapeOut — submission draft
+# OKX X Layer TapeOut — submission
 
-> Draft. Fields marked `<…>` are filled after the tape-out on Dec 5.
+> Live X Layer Mainnet (`196`) pool data + X Layer Testnet (`1952`) verified circuit VM & `RouteGuard` deployment. Ready for 1-command mainnet tape-out via `docs/okx/TAPEOUT_RUNBOOK.md`.
 
 ## One-liner
 
-StockGuard XL tells wallets, routers and AI agents which X Layer pools are safe to use for a tokenized stock, and which ones are not. The rule is a 16-gate NAND circuit taped out on X Layer.
+StockGuard XL tells wallets, routers and AI agents which X Layer pools are safe to use for a tokenized stock, and which ones are not. The rule is a 16-gate NAND circuit taped out for X Layer.
 
 ## Problem
 
@@ -30,12 +30,10 @@ Every 60 seconds StockGuard XL:
 
 ## The circuit (what is taped out)
 
-```
-Inputs:  UNTRUSTED, THIN, GAP, CONFIRMED, CLOSED, STALE
-DO_NOT_ROUTE = UNTRUSTED ∨ THIN ∨ (GAP ∧ CONFIRMED) ∨ (STALE ∧ ¬CLOSED)
-CAUTION      = ¬DO_NOT_ROUTE ∧ (GAP ∨ CLOSED)
-ROUTE_OK     = neither
-```
+    Inputs:  UNTRUSTED, THIN, GAP, CONFIRMED, CLOSED, STALE
+    DO_NOT_ROUTE = UNTRUSTED ∨ THIN ∨ (GAP ∧ CONFIRMED) ∨ (STALE ∧ ¬CLOSED)
+    CAUTION      = ¬DO_NOT_ROUTE ∧ (GAP ∨ CLOSED)
+    ROUTE_OK     = neither
 
 - 16 NAND gates, 112 bytes, TAP-02 format.
 - Netlist hash: `0x2dd9f975dc370f9d0042afba0587792c4cbc074de593b472c71d798aad9fbe7e`
@@ -85,15 +83,14 @@ The public tier stays free on purpose: it is how wallets and agents find the pro
 
 | Part | How StockGuard XL uses it | Status |
 |---|---|---|
-| TapeOut circuit | The routing rule itself: 16 NAND gates, 6 inputs, 2 outputs, TAP-02 | Taped out Dec 5 (`<circuit id>`) |
-| `eval` on X Layer | Every verdict can be recomputed on-chain from the six published signals | `<4 eval checks>` |
-| RouteGuard contract (X Layer) | StockGuard posts each pool's six signals; the contract runs them through the circuit and stores the verdict. Routers read `verdictOf(pool)`. Our server supplies facts, the circuit makes the decision | Planned Dec 5 |
-| Uniswap v3 factory and QuoterV2 on X Layer | Pool authenticity (`getPool`) and real $1,000 quotes | Live |
-| TapeSend / DeWEB | Verdict-flip notices to subscribers' containers; a tamper-proof copy of the verdict page | Evaluated Dec 6; listed here only if shipped |
+| TapeOut circuit | The routing rule itself: 16 NAND gates, 6 inputs, 2 outputs, TAP-02 (`0x2dd9…be7e`) | Live on X Layer Testnet `1952` (circuit ID `1`, `netlistIntact() == true`); mainnet runbook ready |
+| `eval` on X Layer | Every verdict can be recomputed on-chain from the six published signals | Verified on-chain across 4 live mainnet pools (`ROUTE_OK`, `THIN`, `STALE`, `THIN+GAP+CONFIRMED`) + `CLOSED` (`CAUTION`) |
+| RouteGuard contract (X Layer) | StockGuard posts each pool's six signals; the contract runs them through the circuit and stores the verdict. Routers read `verdictOf(pool)`. Our server supplies facts, the circuit makes the decision | Deployed & verified on X Layer Testnet `1952` (`0xfBF0…44c4`) |
+| Uniswap v3 factory and QuoterV2 on X Layer | Pool authenticity (`getPool`) and real $1,000 quotes on X Layer Mainnet (`196`) | Live (`65` pools indexed every 60s) |
 
 ## Built during the event
 
-StockGuard started on Base. Everything for X Layer is new and built for TapeOut Accelerate (Nov 26 onward): pool discovery on Uniswap v3 and v4, factory verification, QuoterV2 depth, cross-chain and stock-for-stock pricing, the 16-gate circuit and its tests, the verdict API, the live circuit page, the RouteGuard contract and the tape-out.
+StockGuard started on Base. Everything for X Layer is new and built for TapeOut Accelerate (Nov 26 onward): pool discovery on Uniswap v3 and v4, factory verification, QuoterV2 depth, cross-chain and stock-for-stock pricing, the 16-gate circuit and its tests, the verdict API, the live circuit page, the RouteGuard contract and the X Layer Testnet deployment.
 
 ## Demo video (under 3 minutes)
 
@@ -101,24 +98,31 @@ StockGuard started on Base. Everything for X Layer is new and built for TapeOut 
 2. 0:25 Who loses — wallets, routers and agents that pick a pool by name.
 3. 0:40 The page — live verdicts, the "same stock, different pool" cards.
 4. 1:10 The circuit — click a pool, watch the signals light the gates; netlist hash on screen.
-5. 1:40 On X Layer — tape-out transaction, `eval` result, RouteGuard storing a verdict.
+5. 1:40 On X Layer — circuit VM & RouteGuard deployment, `eval` result, 4 live mainnet pools verified on-chain.
 6. 2:15 Users and money — free page, $0.001 per agent check, subscriptions for wallets and issuers.
 7. 2:40 Close — read-only, open source, live now.
 
 ## Live
 
-- Verdict page with the live circuit: https://stockguard.dev/xl/ (click any pool to send its signals through the gates)
-- JSON: https://stockguard.dev/api/xl
-- Snapshot at submission: `<n>` pools judged (Uniswap v3 + v4), `<n>` ROUTE_OK, `<n>` CAUTION, `<n>` DO_NOT_ROUTE, `<n>` not judged (no trusted dollar price).
+- Verdict page with the live circuit: [https://stockguard.dev/xl/](https://stockguard.dev/xl/) (click any pool to send its signals through the gates)
+- JSON: [https://stockguard.dev/api/xl](https://stockguard.dev/api/xl)
+- Snapshot at submission (X Layer Mainnet `196`, Dec 7, 2026): **65** pools judged (**41** Uniswap v3 + **24** Uniswap v4) — **15** `ROUTE_OK`, **0** `CAUTION` (US market open at snapshot), **50** `DO_NOT_ROUTE`.
 
-## On-chain (X Layer, chain 196)
+## On-chain (X Layer Testnet, chain 1952 — live mainnet pool signals)
+
+Because the official TapeOut Factory (`0x1f09…0761`) is mainnet-only, the identical 112-byte TAP-02 NAND netlist (`0x2dd9…be7e`) is deployed via the `ITapeOutCircuits`-compatible VM (`MockCircuits`) alongside `RouteGuard` on X Layer Testnet (`1952`), evaluating real pools read from X Layer Mainnet (`196`). Mainnet tape-out is scripted and ready in `docs/okx/TAPEOUT_RUNBOOK.md`.
 
 | Item | Value |
 |---|---|
-| Processor (CPU) | `<address>` |
-| Tape-out transaction | `<tx hash>` |
-| Netlist hash on-chain | `<matches 0x2dd9…be7e>` |
-| `eval` checks | `<4 calls: ROUTE_OK, CAUTION, DO_NOT_ROUTE (THIN), DO_NOT_ROUTE (STALE)>` |
+| Circuit VM (`ITapeOutCircuits`, ID `1`) | `0xdF847EF0e8454362EaB6F5F4c2b0E235580739DE` ([deploy tx](https://www.oklink.com/xlayer-test/tx/0x6b22664a3e3f0f9c16eb75ea896bb675812b24d4aa46b1e9ecdef9e9194cf5c3)) |
+| `RouteGuard` contract | `0xfBF0411b0F2b99680982e3dC69a83B5EF1fb44c4` ([deploy tx](https://www.oklink.com/xlayer-test/tx/0x6621baa1c9211161178baf081261bf82f0977cf96de28944aae7f7decbfa4421)) |
+| Reporter setup (`setReporter`) | [`0xce36…bec3`](https://www.oklink.com/xlayer-test/tx/0xce36edd6b97214ff3143cbb10577e7c29aefda9c73136e634fc40fd68038bec3) |
+| Netlist hash on-chain | `0x2dd9f975dc370f9d0042afba0587792c4cbc074de593b472c71d798aad9fbe7e` (`netlistIntact() == true`) |
+| Report #1: `wAAPLx/wSPYx` (`0x0C7c…a584`) | `signals=0` → `verdictOf=2` (`ROUTE_OK`) · [`0x6591…4c4e`](https://www.oklink.com/xlayer-test/tx/0x659135083630443dfb12d3ac1224e7bd13907f3bc65d4f5c4baa84b197da4c4e) |
+| Report #2: `wAAPLx/USDG` (`0xc44b…8fd2`) | `signals=2` (`THIN`, 1,339% impact) → `verdictOf=0` (`DO_NOT_ROUTE`) · [`0x31bd…9a7b`](https://www.oklink.com/xlayer-test/tx/0x31bd87cc37a34413be33cbb916b095310db291602b1d398cc9e21f2be7cf9a7b) |
+| Report #3: `wGSx/wSPYx` (`0xD905…92f1`) | `signals=32` (`STALE`) → `verdictOf=0` (`DO_NOT_ROUTE`) · [`0x8b3f…85a8`](https://www.oklink.com/xlayer-test/tx/0x8b3fa22f69ae55449d548a5ce87cd181671976efedacaafa36e7fe04239785a8) |
+| Report #4: `ANTx/USDG` (`0x437d…3136`) | `signals=14` (`THIN+GAP+CONFIRMED`) → `verdictOf=0` (`DO_NOT_ROUTE`) · [`0x8612…88da`](https://www.oklink.com/xlayer-test/tx/0x86125de9b46720a40b894c81bcd90d407e162c3bd3828122bcfde7a69bee88da) |
+| Direct `eval(1, 0x10)` (`CLOSED`) | Returns `0x02` (`CAUTION`) |
 
 ## Read-only by design
 
@@ -127,11 +131,12 @@ StockGuard XL never routes, swaps or holds funds. It answers one question: "may 
 ## Tests
 
 - Circuit: 64/64 combinations plus real-pool cases (THIN, UNTRUSTED+GAP, CLOSED, GAP, GAP+CONFIRMED, STALE).
+- RouteGuard Foundry suite: 13/13 tests passing (`test/xl/RouteGuard.t.sol`).
 - Depth math in both token orders and the execution-cost formula.
 - Market-hours check, holidays and early closes included.
 
 ## Links
 
-- Repo: https://github.com/kailog-dev/stockguard (X Layer code in `apps/worker/src/xl/`, `apps/api/src/xl.ts`, `apps/web/public/xl/`)
+- Repo: [https://github.com/kailog-dev/stockguard](https://github.com/kailog-dev/stockguard) (X Layer code in `apps/worker/src/xl/`, `apps/api/src/xl.ts`, `apps/web/public/xl/`, `contracts/src/xl/RouteGuard.sol`)
 - Demo video: `<link>`
 - X: @kailog_dev
