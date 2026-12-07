@@ -138,5 +138,5 @@ StockGuard XL never routes, swaps or holds funds. It answers one question: "may 
 ## Links
 
 - Repo: [https://github.com/kailog-dev/stockguard](https://github.com/kailog-dev/stockguard) (X Layer code in `apps/worker/src/xl/`, `apps/api/src/xl.ts`, `apps/web/public/xl/`, `contracts/src/xl/RouteGuard.sol`)
-- Demo video: `<link>`
+- Demo video: `https://youtu.be/XjI0To-qMRc`
 - X: @kailog_dev
