@@ -192,8 +192,17 @@ export function createChainIndex(opts: { rpcUrl: string; registry: string | null
     let hi = head;
     while (lo < hi) {
       const mid = Math.floor((lo + hi) / 2);
-      const b = await rpc<{ timestamp: string }>(opts.rpcUrl, 'eth_getBlockByNumber', ['0x' + mid.toString(16), false]);
-      if (hexNum(b.timestamp) < ts) lo = mid + 1;
+      let b: { timestamp: string } | null = null;
+      try {
+        b = await rpc<{ timestamp: string }>(opts.rpcUrl, 'eth_getBlockByNumber', ['0x' + mid.toString(16), false]);
+      } catch (err) {
+        // public nodes prune old history ("earliest available N"); anything that old is before our start date anyway
+        const m = /earliest available (\d+)/i.exec(err instanceof Error ? err.message : '');
+        if (!m) throw err;
+        lo = Math.max(mid + 1, Number(m[1]));
+        continue;
+      }
+      if (!b || hexNum(b.timestamp) < ts) lo = mid + 1;
       else hi = mid;
     }
     return lo;
