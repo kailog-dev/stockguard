@@ -251,7 +251,7 @@ export function createChainIndex(opts: { rpcUrl: string; registry: string | null
         failures++;
         const msg = err instanceof Error ? err.message : String(err);
         // a range/size limit: shrink and remember; anything else (rate limit, timeout): back off and retry
-        if (/range|limit|too many|exceed|large/i.test(msg) && stepCeiling > MIN_STEP) stepCeiling = Math.max(MIN_STEP, Math.floor(stepCeiling / 2));
+        if (/range|limit|too many|exceed|large|413|payload|response size/i.test(msg) && stepCeiling > MIN_STEP) stepCeiling = Math.max(MIN_STEP, Math.floor(stepCeiling / 2));
         if (failures > 8) throw err;
         await sleep(Math.min(30_000, 1_000 * 2 ** failures));
       }
