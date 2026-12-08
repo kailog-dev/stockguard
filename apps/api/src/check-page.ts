@@ -145,12 +145,14 @@ export function renderCheckPage(d: CheckData, origin: string, breaker: BreakerVi
 <meta property="og:url" content="${esc(url)}" />
 <meta property="og:title" content="${esc(h.title)}" />
 <meta property="og:description" content="${esc(h.detail)}" />
-<meta property="og:image" content="${esc(origin)}/og-image.png" />
+<meta property="og:image" content="${esc(origin)}/api/og/c/${esc(d.address)}.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:site" content="@kailog_dev" />
 <meta name="twitter:title" content="${esc(h.title)}" />
 <meta name="twitter:description" content="${esc(h.detail)}" />
-<meta name="twitter:image" content="${esc(origin)}/og-image.png" />
+<meta name="twitter:image" content="${esc(origin)}/api/og/c/${esc(d.address)}.png" />
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 <style>
   :root { --bg:#0b0d10; --panel:#12161b; --line:#222932; --text:#e6e9ee; --dim:#8b95a3; --faint:#5a6472; --accent:#f2c14e; }

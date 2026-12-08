@@ -57,6 +57,7 @@ import { registerBilling } from './billing.js';
 import { createChainIndex } from './chain-index.js';
 import { renderCheckPage, headline, gapPct, type BreakerView, type CheckData } from './check-page.js';
 import { renderIncidentPage } from './incident-page.js';
+import { renderCheckCard } from './og-card.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const STALE_BOARD_SEC = 300;
@@ -412,6 +413,29 @@ app.get('/api/c/:address', async (c) => {
   const breaker = asset ? await breakerFor(asset) : null;
   c.header('Cache-Control', 'public, max-age=60');
   return c.html(renderCheckPage(data, PUBLIC_ORIGIN, breaker));
+});
+
+// GET /api/og/c/<address>.png  the link-preview image for a Check (verdict, gap, breaker drawn in), cached 5 min
+const ogCache = new Map<string, { at: number; png: Buffer }>();
+app.get('/api/og/c/:file', async (c) => {
+  const address = c.req.param('file').replace(/\.png$/i, '').trim();
+  if (!isEvmAddress(address)) return c.redirect('/og-image.png', 302);
+  const key = address.toLowerCase();
+  const hit = ogCache.get(key);
+  let png = hit && Date.now() - hit.at < 300_000 ? hit.png : null;
+  if (!png) {
+    try {
+      const data = await checkToken(address);
+      const asset = breakerAssetOf(data);
+      png = await renderCheckCard(data, asset ? await breakerFor(asset) : null);
+      if (ogCache.size > 500) ogCache.clear();
+      ogCache.set(key, { at: Date.now(), png });
+    } catch (err) {
+      console.error('[og]', err instanceof Error ? err.message : err);
+      return c.redirect('/og-image.png', 302);
+    }
+  }
+  return c.body(new Uint8Array(png), 200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=300' });
 });
 
 app.get('/api/check/:address', async (c) => {
