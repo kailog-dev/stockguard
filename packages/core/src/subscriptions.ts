@@ -33,7 +33,9 @@ export interface Subscription {
   id: string; // short public id, e.g. sub_3f9a…
   keyHash: string; // sha256(api key)
   plan: 'starter';
-  payer: string; // address that sent the USDC (lower-case)
+  payer: string; // address that sent the USDC (lower-case); "comp:<label>" for a complimentary plan
+  /** Complimentary plan granted by the owner (design partner, trial). Converts to paid by paying from any wallet. */
+  comp?: { label: string; reason: string; grantedAt: number } | null;
   payments: { tx: string; amountUsdc: number; at: number }[];
   createdAt: number;
   expiresAt: number;
@@ -57,6 +59,7 @@ export interface GuardApplication {
 }
 
 const subsFile = () => path.join(dataDir(), 'subscriptions.json');
+const deliveriesFile = () => path.join(dataDir(), 'deliveries.jsonl');
 const guardFile = () => path.join(dataDir(), 'guard-apps.json');
 
 async function readJson<T>(file: string, fallback: T): Promise<T> {
@@ -93,4 +96,56 @@ export function matchesSubscription(s: Subscription, stockSymbol: string): { sto
   // no symbol list = every stock; launch tokens they watch always match through their pair asset
   const stock = s.symbols.length === 0 || s.symbols.some((x) => x.toUpperCase() === sym);
   return { stock, tokens };
+}
+
+// ---- delivery log (single writer: the worker) -------------------------------------------------
+// Every alert we push is recorded, so a subscriber can see what StockGuard did for them ("12 alerts delivered,
+// fastest 0.4 s") instead of having to trust that it works. That record is what makes the next payment easy.
+export interface DeliveryRecord {
+  sub: string;
+  at: number;
+  type: 'depeg' | 'recovered' | 'test';
+  symbol: string | null;
+  gapPct: number | null;
+  channel: 'webhook' | 'telegram';
+  ok: boolean;
+  status: number | string | null;
+  ms: number;
+}
+
+export async function appendDelivery(r: DeliveryRecord): Promise<void> {
+  await mkdir(dataDir(), { recursive: true });
+  const { appendFile } = await import('node:fs/promises');
+  await appendFile(deliveriesFile(), JSON.stringify(r) + '\n');
+}
+
+/** Latest deliveries for one subscription, newest first. Reads the tail of the log only. */
+export async function readDeliveries(sub: string, limit = 20): Promise<DeliveryRecord[]> {
+  let text = '';
+  try {
+    const { open } = await import('node:fs/promises');
+    const fh = await open(deliveriesFile(), 'r');
+    try {
+      const { size } = await fh.stat();
+      const len = Math.min(size, 512 * 1024);
+      const buf = Buffer.alloc(len);
+      await fh.read(buf, 0, len, size - len);
+      text = buf.toString('utf8');
+    } finally {
+      await fh.close();
+    }
+  } catch {
+    return [];
+  }
+  const out: DeliveryRecord[] = [];
+  const lines = text.split('\n');
+  for (let i = lines.length - 1; i >= 0 && out.length < limit; i--) {
+    try {
+      const r = JSON.parse(lines[i]) as DeliveryRecord;
+      if (r.sub === sub) out.push(r);
+    } catch {
+      /* first line may be cut */
+    }
+  }
+  return out;
 }

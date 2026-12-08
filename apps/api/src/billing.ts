@@ -7,11 +7,14 @@
  *   POST /api/me               (Bearer key) { webhookUrl?, telegramChatId?, symbols?, watchTokens?, contact? }
  *   POST /api/me/test          (Bearer key) send a signed test alert to the webhook / Telegram chat
  *   POST /api/guard/apply      { token, contact, sharePct }  Fee-to-Guard application for a launch token
+ *   POST /api/admin/comp       (Bearer STOCKGUARD_ADMIN_TOKEN) { label, days, contact?, webhookUrl?, telegramChatId? }
+ *                              complimentary Starter (design partner / trial) → API key; same label extends it
  *
  * Payment proof is on-chain and needs no payment processor: the tx must succeed on Base mainnet and contain a
  * USDC Transfer to PAY_TO. Whoever submits a hash must also sign "StockGuard Starter\ntx: <hash>" with the
  * paying address (EOA or smart wallet, ERC-1271/6492), so nobody can claim a payment they watched go by.
  */
+import { timingSafeEqual } from 'node:crypto';
 import type { Context, Hono } from 'hono';
 import { createPublicClient, http, parseAbiItem, decodeEventLog, type Hex } from 'viem';
 import { base } from 'viem/chains';
@@ -28,6 +31,7 @@ import {
   newSecret,
   newSubId,
   readBoard,
+  readDeliveries,
   readGuardApps,
   readSubscriptions,
   writeGuardApps,
@@ -106,10 +110,31 @@ async function findByKey(key: string | null): Promise<Subscription | null> {
   return (await readSubscriptions()).find((s) => s.keyHash === h) ?? null;
 }
 
-/** What the subscriber may see about their own subscription (never the key hash). */
-function view(s: Subscription) {
+/** What the subscriber may see about their own subscription (never the key hash), plus what we delivered. */
+async function view(s: Subscription) {
   const { keyHash: _k, ...rest } = s;
-  return { ...rest, active: isActive(s), daysLeft: Math.max(0, Math.ceil((s.expiresAt - Date.now()) / DAY_MS)) };
+  const recent = await readDeliveries(s.id, 20);
+  const ok = recent.filter((d) => d.ok);
+  return {
+    ...rest,
+    active: isActive(s),
+    daysLeft: Math.max(0, Math.ceil((s.expiresAt - Date.now()) / DAY_MS)),
+    deliveries: {
+      recent,
+      delivered: ok.length,
+      failed: recent.length - ok.length,
+      medianMs: ok.length ? ok.map((d) => d.ms).sort((a, b) => a - b)[Math.floor(ok.length / 2)] : null,
+    },
+  };
+}
+
+function isAdmin(c: Context): boolean {
+  const want = process.env.STOCKGUARD_ADMIN_TOKEN?.trim() ?? '';
+  if (want.length < 24) return false; // admin endpoints stay off until a long token is configured
+  const got = (c.req.header('authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
+  const a = Buffer.from(got);
+  const b = Buffer.from(want);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 async function body<T>(c: Context): Promise<Partial<T>> {
@@ -237,13 +262,13 @@ export function registerBilling(app: Hono, deps: { checkToken: (address: string)
     });
     if ('error' in out) return c.json({ error: out.error }, 409);
     void notifyOwner(`💰 StockGuard Starter ${out.renewed ? 'renewed' : 'new'}: ${usdc} USDC from ${payer}\n${out.sub.id} · contact ${out.sub.contact ?? '—'}\nhttps://basescan.org/tx/${tx}`);
-    return c.json({ apiKey, note: 'Shown once. Keep it secret.', subscription: view(out.sub), renewed: out.renewed });
+    return c.json({ apiKey, note: 'Shown once. Keep it secret.', subscription: await view(out.sub), renewed: out.renewed });
   });
 
   app.get('/api/me', async (c) => {
     const sub = await findByKey(bearer(c));
     if (!sub) return c.json({ error: 'Unknown or missing API key (Authorization: Bearer sg_live_…)' }, 401);
-    return c.json(view(sub));
+    return c.json(await view(sub));
   });
 
   app.post('/api/me', async (c) => {
@@ -297,7 +322,7 @@ export function registerBilling(app: Hono, deps: { checkToken: (address: string)
       return { subs, out: s };
     });
     if (!updated) return c.json({ error: 'Subscription not found' }, 404);
-    return c.json(view(updated));
+    return c.json(await view(updated));
   });
 
   app.post('/api/me/test', async (c) => {
@@ -313,6 +338,58 @@ export function registerBilling(app: Hono, deps: { checkToken: (address: string)
     const webhook = sub.webhookUrl ? await deliverWebhook(sub.webhookUrl, sub.webhookSecret, payload) : null;
     const telegram = sub.telegramChatId ? await sendTelegramTo(sub.telegramChatId, '🧪 <b>StockGuard test alert</b>\nDelivery works. Real depeg alerts will arrive here.') : null;
     return c.json({ webhook, telegram });
+  });
+
+  app.post('/api/admin/comp', async (c) => {
+    if (!isAdmin(c)) return c.json({ error: 'Not found' }, 404);
+    const b = await body<{ label: string; days: number; contact: string; webhookUrl: string; telegramChatId: string }>(c);
+    const label = typeof b.label === 'string' ? b.label.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40) : '';
+    if (!label) return c.json({ error: 'label required, e.g. blazephoenix' }, 400);
+    const days = Number(b.days);
+    if (!Number.isInteger(days) || days < 1 || days > 90) return c.json({ error: 'days must be 1-90' }, 400);
+    let webhookUrl: string | null = null;
+    if (b.webhookUrl) {
+      try {
+        webhookUrl = (await assertSafeWebhookUrl(String(b.webhookUrl))).toString();
+      } catch (err) {
+        return c.json({ error: err instanceof Error ? err.message : 'bad webhookUrl' }, 400);
+      }
+    }
+    const tg = b.telegramChatId ? String(b.telegramChatId).trim() : '';
+    if (tg && !/^(-?\d{5,20}|@[A-Za-z0-9_]{5,32})$/.test(tg)) return c.json({ error: 'telegramChatId must be a numeric chat id or @channel' }, 400);
+    const apiKey = newApiKey();
+    const out = await withSubs(async (subs) => {
+      const now = Date.now();
+      const payer = `comp:${label}`;
+      const existing = subs.find((s) => s.payer === payer);
+      if (existing) {
+        existing.expiresAt = Math.max(existing.expiresAt, now) + days * DAY_MS;
+        existing.keyHash = hashKey(apiKey);
+        if (webhookUrl) existing.webhookUrl = webhookUrl;
+        if (tg) existing.telegramChatId = tg;
+        existing.contact = cleanContact(b.contact) ?? existing.contact;
+        return { subs, out: existing };
+      }
+      const sub: Subscription = {
+        id: newSubId(),
+        keyHash: hashKey(apiKey),
+        plan: 'starter',
+        payer,
+        comp: { label, reason: 'design partner', grantedAt: now },
+        payments: [],
+        createdAt: now,
+        expiresAt: now + days * DAY_MS,
+        contact: cleanContact(b.contact),
+        webhookUrl,
+        webhookSecret: newSecret(),
+        telegramChatId: tg || null,
+        symbols: [],
+        watchTokens: [],
+      };
+      subs.push(sub);
+      return { subs, out: sub };
+    });
+    return c.json({ apiKey, note: 'Shown once. Send it to the partner privately.', subscription: await view(out) });
   });
 
   app.post('/api/guard/apply', async (c) => {

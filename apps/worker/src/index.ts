@@ -32,7 +32,7 @@ import { formatAlert, pct } from './format.js';
 import { checkTelegram, sendTelegram } from './telegram.js';
 import { createMirror } from './onchain.js';
 import { createSentinelWatch } from './sentinel-watch.js';
-import { notifySubscribers } from './subscribers.js';
+import { notifySubscribers, remindExpiring } from './subscribers.js';
 
 const cfg = loadConfig();
 const mirror = createMirror(cfg.onchain);
@@ -191,6 +191,12 @@ async function main() {
   };
   await loop();
   const timer = setInterval(loop, cfg.pollIntervalSec * 1000);
+  // renewal reminders: hourly, 3 days before a subscription (paid or design partner) ends
+  const remind = () =>
+    void remindExpiring({ botToken: cfg.telegram?.token ?? process.env.TELEGRAM_BOT_TOKEN?.trim() ?? null, opsChatId: process.env.TELEGRAM_OPS_CHAT_ID?.trim() || null, appUrl: cfg.publicAppUrl });
+  remind();
+  const remindTimer = setInterval(remind, 3_600_000);
+  remindTimer.unref();
   const stop = () => {
     stopped = true;
     clearInterval(timer);

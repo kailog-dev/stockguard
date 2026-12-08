@@ -418,7 +418,10 @@ if (sig !== mac || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return res.st
     const d = await res.json().catch(() => ({}));
     if (!res.ok) { $('mgr').hidden = true; return alert(d.error || 'Unknown key'); }
     $('mgr').hidden = false;
-    $('subInfo').textContent = (d.active ? 'Active · ' + d.daysLeft + ' days left' : 'Expired') + ' · paid from ' + d.payer.slice(0, 6) + '…' + d.payer.slice(-4) + ' · ' + d.id;
+    const who = d.comp ? 'design partner (' + d.comp.label + ')' : 'paid from ' + d.payer.slice(0, 6) + '…' + d.payer.slice(-4);
+    const dl = d.deliveries || {};
+    const proof = dl.delivered ? ' · ' + dl.delivered + ' alert' + (dl.delivered > 1 ? 's' : '') + ' delivered recently' + (dl.medianMs != null ? ', median ' + (dl.medianMs / 1000).toFixed(1) + ' s' : '') + (dl.failed ? ', ' + dl.failed + ' failed (check your endpoint)' : '') : ' · no alerts yet: they arrive on the next confirmed depeg';
+    $('subInfo').textContent = (d.active ? 'Active · ' + d.daysLeft + ' days left' : 'Expired') + ' · ' + who + ' · ' + d.id + proof;
     $('subInfo').className = 'msg ' + (d.active ? 'ok' : 'err');
     $('hook').value = d.webhookUrl || '';
     $('tg').value = d.telegramChatId || '';
