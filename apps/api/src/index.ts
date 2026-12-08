@@ -14,6 +14,7 @@
  *   GET  /api/agent                    machine-readable description of the paid agent endpoint
  *   GET  /api/xl                       X Layer routing verdicts (apps/api/src/xl.ts)
  *   GET  /api/usage?days=14            daily usage totals (traction, no personal data)
+ *   GET  /api/traction                 public usage board data: totals, daily, on-chain activity (/usage page)
  * Partners identify themselves with ?client=<name> or the X-StockGuard-Client header (counted per day).
  * Paid (agents, x402):
  *   GET  /api/agent/risk?symbol=AAPLc   same data as one board row, settled per call in USDC via x402
@@ -387,6 +388,100 @@ app.get('/api/usage', (c) => {
   return c.json({
     days: rows,
     note: 'Visitors are counted with a salted hash of IP + user agent (no raw IPs stored). Integrations are callers that send ?client= or X-StockGuard-Client; names are not published.',
+  });
+});
+
+// ------------------------------------------------------------------ public traction board (/usage)
+// One call for the public usage page: daily usage, all-time totals, and on-chain activity.
+// Integration names stay private unless the partner agreed to be named (USAGE_PUBLIC_CLIENTS=a,b).
+const PUBLIC_CLIENTS = new Set(
+  (process.env.USAGE_PUBLIC_CLIENTS ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
+);
+const DRILL_WINDOW_MS = 15 * 60 * 1000; // a breaker trip right after a labelled DRILL on the same asset is the drill's
+
+app.get('/api/traction', async (c) => {
+  rollDay();
+  flushUsage();
+  let files: string[] = [];
+  try {
+    files = readdirSync(path.join(dataDir(), 'usage')).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
+  } catch {
+    /* no usage yet */
+  }
+  const allClients = new Map<string, number>();
+  const days = files.map((f) => {
+    let d: Partial<DayUsage> = {};
+    try {
+      d = JSON.parse(readFileSync(path.join(dataDir(), 'usage', f), 'utf8')) as Partial<DayUsage>;
+    } catch {
+      /* unreadable day */
+    }
+    const clients = d.clients && typeof d.clients === 'object' ? d.clients : {};
+    let integrationCalls = 0;
+    for (const [name, n] of Object.entries(clients)) {
+      const v = Number(n) || 0;
+      integrationCalls += v;
+      allClients.set(name, (allClients.get(name) ?? 0) + v);
+    }
+    return {
+      day: f.slice(0, 10),
+      visitors: Number(d.visitors) || 0,
+      apiRequests: Number(d.boardRequests) || 0,
+      scans: Number(d.scans) || 0,
+      paidAgentCalls: Number(d.agentPaid) || 0,
+      integrations: Object.keys(clients).length,
+      integrationCalls,
+    };
+  });
+  const sum = (k: 'visitors' | 'apiRequests' | 'scans' | 'paidAgentCalls' | 'integrationCalls') =>
+    days.reduce((a, d) => a + d[k], 0);
+
+  const events = await readOnchainLog();
+  const drills = events.filter((e) => e.kind === 'DRILL');
+  const isDrillTrip = (e: (typeof events)[number]) =>
+    drills.some((d) => d.asset === e.asset && e.at >= d.at && e.at - d.at <= DRILL_WINDOW_MS);
+  const realTrips = events.filter((e) => e.kind === 'BREAKER_TRIPPED' && !isDrillTrip(e));
+  const reports = events.filter((e) => e.kind === 'REPORT' || e.kind === 'HEARTBEAT');
+  const recent = events
+    .filter((e) => e.kind !== 'DRILL' && !(e.kind === 'BREAKER_TRIPPED' && isDrillTrip(e)))
+    .slice(-12)
+    .reverse()
+    .map((e) => ({ at: e.at, kind: e.kind, symbol: e.symbol, txHash: e.txHash, chainId: e.chainId, depegBps: e.depegBps ?? null }));
+
+  c.header('Cache-Control', 'public, max-age=60');
+  return c.json({
+    generatedAt: Date.now(),
+    since: days[0]?.day ?? null,
+    totals: {
+      visitors: sum('visitors'),
+      apiRequests: sum('apiRequests'),
+      scans: sum('scans'),
+      paidAgentCalls: sum('paidAgentCalls'),
+      integrationCalls: sum('integrationCalls'),
+      integrations: allClients.size,
+    },
+    namedIntegrations: [...allClients.entries()]
+      .filter(([name]) => PUBLIC_CLIENTS.has(name))
+      .map(([name, calls]) => ({ name, calls }))
+      .sort((a, b) => b.calls - a.calls),
+    days: days.slice(-30),
+    onchain: {
+      chainId: BASE_SEPOLIA_ID,
+      network: 'Base Sepolia',
+      registry: process.env.STOCKGUARD_REGISTRY_ADDRESS || null,
+      since: events[0]?.at ?? null,
+      transactions: events.length,
+      reports: reports.length,
+      breakerTrips: realTrips.length,
+      breakerClears: events.filter((e) => e.kind === 'BREAKER_CLEARED').length,
+      drills: drills.length,
+      recent,
+    },
+    note:
+      'Visitors are counted with a salted hash of IP + user agent; no raw IPs are stored. Integrations are callers that identify themselves with ?client= or X-StockGuard-Client; a name is shown only with the partner\'s consent. On-chain counts cover the worker\'s log (last 500 transactions); drills are counted separately and never as real alerts.',
   });
 });
 
