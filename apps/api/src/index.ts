@@ -323,7 +323,17 @@ async function checkToken(address: string): Promise<CheckData> {
     if (!official) {
       data = (await pairedCheck(address, registry.assets)) ?? { address, verdict: 'NOT_OFFICIAL', checkedAt: Date.now() };
     } else {
-      const quote = await fetchDexQuote(address);
+      // DexScreener sometimes misses a call; fall back to the worker's last poll (board.json, ≤ a few minutes old)
+      // so a shared card never says "n/a" for a stock we are quoting every minute.
+      let quote = await fetchDexQuote(address).catch(() => null);
+      if (!quote) {
+        const board = await readBoard().catch(() => null);
+        const row = board?.rows.find((r) => r.address.toLowerCase() === address.toLowerCase());
+        const ageMs = board ? Date.now() - board.generatedAt : Infinity;
+        if (row?.dexUsd && ageMs < 10 * 60_000) {
+          quote = { priceUsd: row.dexUsd, liquidityUsd: row.liquidityUsd, volume24hUsd: row.volume24hUsd, pairAddress: '', dexId: row.dexId ?? 'dex', url: row.pairUrl, source: 'dexscreener', fetchedAt: board!.generatedAt };
+        }
+      }
       let grade: string | null = null;
       if (official.navPriceUsd && quote) {
         try {
@@ -355,7 +365,9 @@ async function checkToken(address: string): Promise<CheckData> {
       };
     }
   }
-  if (data.verdict !== 'UNAVAILABLE') {
+  // cache only complete answers; an OFFICIAL row without a DEX price is retried on the next request
+  const incomplete = data.verdict === 'UNAVAILABLE' || (data.verdict === 'OFFICIAL' && data.dexPrice == null) || (data.verdict === 'PAIRED' && data.paired?.dexPrice == null);
+  if (!incomplete) {
     if (checkCache.size > 2_000) checkCache.clear();
     checkCache.set(key, { at: Date.now(), data });
   }
