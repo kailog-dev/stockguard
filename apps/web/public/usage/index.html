@@ -189,7 +189,7 @@
       $('error').textContent = '';
       $('since').textContent = t.since ? `· since ${t.since}` : '';
       tiles($('tiles'), [
-        [t.totals.integrationCalls, 'Integration calls', 'API calls from external apps, any endpoint'],
+        [t.totals.integrationCalls, 'Integration calls', `external apps only; ${fmt(t.totals.excludedOwnCalls || 0)} calls from our own demo pages excluded`],
         [t.totals.integrations, 'External integrations', 'apps that call with their own client name'],
         [t.totals.apiRequests, 'Board requests', 'the live board feed (/api/board)'],
         [t.totals.paidAgentCalls, 'Paid agent calls', 'x402, settled per call'],
@@ -206,9 +206,11 @@
         $('chainLabel').textContent = `· ${oc.network}`;
         const p = oc.progress;
         const pct = p && p.head > p.from ? Math.min(100, Math.round(((p.at - p.from) / (p.head - p.from)) * 100)) : 0;
-        $('chainTiles').innerHTML = `<div class="note">Reading the registry's events from the chain (${pct}%). This takes a few minutes after a restart.</div>`;
+        $('txTable').parentElement.hidden = true;
+        $('chainTiles').innerHTML = `<div class="note" style="grid-column:1/-1">Reading the registry's events from the chain (${pct}%). This takes a few minutes after a restart.</div>`;
         $('txTable').innerHTML = '';
       } else {
+        $('txTable').parentElement.hidden = false;
         $('chainLabel').textContent = `· ${oc.network} · read from the chain`;
         tiles($('chainTiles'), [
           [oc.priceReports, 'Price reports on-chain', 'NAV vs DEX, readable by any contract'],

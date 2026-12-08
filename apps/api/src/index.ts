@@ -401,6 +401,13 @@ const PUBLIC_CLIENTS = new Set(
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
 );
+// Our own pages and the docs placeholder also send ?client=; they are not external usage, so the board leaves them out.
+const INTERNAL_CLIENTS = new Set(
+  (process.env.USAGE_INTERNAL_CLIENTS ?? 'swapcheck-demo,your-app,test,stockguard')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
+);
 const chainIndex = createChainIndex({
   // log scans need a wide eth_getLogs range; some keyed RPCs allow only 200 blocks, so this has its own URL
   rpcUrl: process.env.CHAIN_INDEX_RPC_URL?.trim() || 'https://sepolia.base.org',
@@ -431,8 +438,15 @@ app.get('/api/traction', async (c) => {
     }
     const clients = d.clients && typeof d.clients === 'object' ? d.clients : {};
     let integrationCalls = 0;
+    let integrations = 0;
+    let internalCalls = 0;
     for (const [name, n] of Object.entries(clients)) {
       const v = Number(n) || 0;
+      if (INTERNAL_CLIENTS.has(name)) {
+        internalCalls += v;
+        continue;
+      }
+      integrations++;
       integrationCalls += v;
       allClients.set(name, (allClients.get(name) ?? 0) + v);
     }
@@ -442,11 +456,12 @@ app.get('/api/traction', async (c) => {
       apiRequests: Number(d.boardRequests) || 0,
       scans: Number(d.scans) || 0,
       paidAgentCalls: Number(d.agentPaid) || 0,
-      integrations: Object.keys(clients).length,
+      integrations,
       integrationCalls,
+      internalCalls,
     };
   });
-  const sum = (k: 'visitors' | 'apiRequests' | 'scans' | 'paidAgentCalls' | 'integrationCalls') =>
+  const sum = (k: 'visitors' | 'apiRequests' | 'scans' | 'paidAgentCalls' | 'integrationCalls' | 'internalCalls') =>
     days.reduce((a, d) => a + d[k], 0);
 
   const board = await readBoard();
@@ -463,6 +478,7 @@ app.get('/api/traction', async (c) => {
       paidAgentCalls: sum('paidAgentCalls'),
       integrationCalls: sum('integrationCalls'),
       integrations: allClients.size,
+      excludedOwnCalls: sum('internalCalls'),
     },
     namedIntegrations: [...allClients.entries()]
       .filter(([name]) => PUBLIC_CLIENTS.has(name))
@@ -489,7 +505,7 @@ app.get('/api/traction', async (c) => {
         }
       : { indexing: true, network: 'Base Sepolia', chainId: BASE_SEPOLIA_ID, registry: process.env.STOCKGUARD_REGISTRY_ADDRESS || null, ...chainIndex.status() },
     note:
-      'Visitors are counted with a salted hash of IP + user agent; no raw IPs are stored. Integrations are callers that identify themselves with ?client= or X-StockGuard-Client; a name is shown only with the partner\'s consent. On-chain counts are read from the registry\'s own events on Base Sepolia, not from our logs. Drills (synthetic prices, labelled DRILL) and watchdog trips are counted separately and never as real alerts.',
+      'Visitors are counted with a salted hash of IP + user agent; no raw IPs are stored. Integrations are callers that identify themselves with ?client= or X-StockGuard-Client; a name is shown only with the partner\'s consent. Calls from our own demo pages and the docs placeholder (your-app) are excluded. On-chain counts are read from the registry\'s own events on Base Sepolia, not from our logs. Drills (synthetic prices, labelled DRILL) and watchdog trips are counted separately and never as real alerts.',
   });
 });
 
