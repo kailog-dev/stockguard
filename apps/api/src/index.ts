@@ -402,7 +402,8 @@ const PUBLIC_CLIENTS = new Set(
     .filter(Boolean),
 );
 const chainIndex = createChainIndex({
-  rpcUrl: process.env.BASE_SEPOLIA_RPC_URL?.trim() || 'https://sepolia.base.org',
+  // log scans need a wide eth_getLogs range; some keyed RPCs allow only 200 blocks, so this has its own URL
+  rpcUrl: process.env.CHAIN_INDEX_RPC_URL?.trim() || 'https://sepolia.base.org',
   registry: process.env.STOCKGUARD_REGISTRY_ADDRESS?.trim() || null,
   dataDir: dataDir(),
   chainId: BASE_SEPOLIA_ID,

@@ -191,9 +191,9 @@ export function createChainIndex(opts: { rpcUrl: string; registry: string | null
             { address: opts.registry, topics: [[TOPIC.REPORTED, TOPIC.ALERT, TOPIC.TRIPPED, TOPIC.CLEARED]], fromBlock: '0x' + from.toString(16), toBlock: '0x' + to.toString(16) },
           ]);
         } catch (err) {
-          // RPCs cap the block range or the result size: halve the range and retry, down to 500 blocks
-          if (step > 500) {
-            step = Math.floor(step / 2);
+          // RPCs cap the block range or the result size: halve the range and retry, down to 200 blocks
+          if (step > 200) {
+            step = Math.max(200, Math.floor(step / 2));
             continue;
           }
           throw err;
