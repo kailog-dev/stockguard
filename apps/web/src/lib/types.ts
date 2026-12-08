@@ -81,6 +81,9 @@ export interface ScanResult {
   name?: string;
   message?: string;
   result?: { depegBps: number; grade: RiskGrade; flags: string[] };
+  /** NAV and DEX price, used to show the gap with its sign (result.depegBps is unsigned) */
+  nav?: number | null;
+  dex?: { priceUsd: number } | null;
   error?: string;
 }
 

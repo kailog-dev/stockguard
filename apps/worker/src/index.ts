@@ -102,9 +102,11 @@ async function heartbeats(board: BoardSnapshot) {
 /** Adds the on-chain breaker state (Base Sepolia) to rows whose asset is registered in our registry. */
 async function attachBreakerStates(board: BoardSnapshot) {
   if (!mirror) return;
-  const registered = new Set((await readOnchainLog()).filter((e) => e.kind === 'REGISTER').map((e) => e.asset.toLowerCase()));
-  if (registered.size === 0) return;
-  const rows = board.rows.filter((r) => registered.has(r.address.toLowerCase()));
+  // The local log keeps only the last 500 transactions, so old REGISTER entries fall out of it. Ask the registry
+  // directly for every comparable row (NAV + DEX, about a dozen) plus anything the log still remembers.
+  const logged = new Set((await readOnchainLog()).filter((e) => e.kind === 'REGISTER').map((e) => e.asset.toLowerCase()));
+  const rows = board.rows.filter((r) => (r.navUsd != null && r.dexUsd != null) || logged.has(r.address.toLowerCase()));
+  if (rows.length === 0) return;
   const states = await mirror.breakerStates(rows.map((r) => r.address));
   for (const r of rows) {
     const s = states.get(r.address.toLowerCase());

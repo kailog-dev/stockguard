@@ -475,7 +475,7 @@ function Checker({ samples, onOpen }: { samples: { label: string; address: strin
           {res.verdict === 'OFFICIAL' ? (
             <>
               <b className="text-up">✓ Official:</b> {res.symbol} — {res.name}
-              {res.result && <> · {pct(res.result.depegBps)} from NAV · grade {res.result.grade}</>}
+              {res.result && <> · {pct(res.nav && res.dex?.priceUsd ? Math.round(((res.dex.priceUsd - res.nav) / res.nav) * 10_000) : res.result.depegBps)} vs NAV · grade {res.result.grade}</>}
               {res.symbol && (
                 <button onClick={() => onOpen(res.symbol as string)} className="ml-2 font-semibold text-accent underline">
                   Open chart →
