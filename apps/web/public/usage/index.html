@@ -68,9 +68,9 @@
   <h2>All time <span id="since" style="text-transform:none;letter-spacing:0;font-weight:400"></span></h2>
   <div class="tiles" id="tiles"></div>
 
-  <h2>Daily API requests, last 30 days</h2>
+  <h2>Daily calls from external integrations, last 30 days</h2>
   <div class="panel chart" id="chartWrap">
-    <svg id="chart" role="img" aria-label="Daily API requests, last 30 days"></svg>
+    <svg id="chart" role="img" aria-label="Daily calls from external integrations, last 30 days"></svg>
     <div class="tip" id="tip"></div>
   </div>
   <details><summary>Show as a table</summary><div class="scroll"><table id="dayTable"></table></div></details>
@@ -103,10 +103,6 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const dateUtc = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
   const EXPLORER = { 84532: 'https://sepolia.basescan.org/tx/', 8453: 'https://basescan.org/tx/' };
-  const KIND = {
-    REPORT: ['report', 't-report'], HEARTBEAT: ['heartbeat', 't-report'], REGISTER: ['register asset', 't-other'],
-    BREAKER_TRIPPED: ['breaker tripped', 't-trip'], BREAKER_CLEARED: ['breaker cleared', 't-clear'],
-  };
 
   function tiles(el, items) {
     el.innerHTML = items.map(([v, label, sub]) =>
@@ -118,7 +114,7 @@
     const W = Math.max(svg.clientWidth || 600, 300), H = 220, L = 44, R = 8, T = 10, B = 26;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     if (!days.length) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" fill="#8b95a3" font-size="13" text-anchor="middle">No usage recorded yet</text>`; return; }
-    const max = Math.max(1, ...days.map((d) => d.apiRequests));
+    const max = Math.max(1, ...days.map((d) => d.integrationCalls));
     const step = Math.pow(10, Math.floor(Math.log10(max)));
     const top = Math.ceil(max / step) * step;
     const y = (v) => T + (H - T - B) * (1 - v / top);
@@ -131,7 +127,7 @@
       g += `<text x="${L - 6}" y="${yy + 4}" fill="#5a6472" font-size="11" text-anchor="end" font-family="ui-monospace,Menlo,monospace">${fmt(Math.round(v))}</text>`;
     }
     days.forEach((d, i) => {
-      const x = L + slot * i + (slot - bw) / 2, yy = y(d.apiRequests), h = Math.max(0, H - B - yy);
+      const x = L + slot * i + (slot - bw) / 2, yy = y(d.integrationCalls), h = Math.max(0, H - B - yy);
       const r = Math.min(4, bw / 2, h);
       // rounded top, square baseline
       g += h > 0
@@ -148,7 +144,7 @@
       el.addEventListener('mousemove', (ev) => {
         const d = days[+el.dataset.i];
         svg.querySelectorAll('.bar').forEach((b) => b.setAttribute('fill', b.dataset.i === el.dataset.i ? 'var(--bar-hi)' : 'var(--bar)'));
-        tip.innerHTML = `${d.day}<br>API requests ${fmt(d.apiRequests)}<br>integration calls ${fmt(d.integrationCalls)}<br>visitors ${fmt(d.visitors)}`;
+        tip.innerHTML = `${d.day}<br>integration calls ${fmt(d.integrationCalls)}<br>integrations ${fmt(d.integrations)}<br>board requests ${fmt(d.apiRequests)}<br>visitors ${fmt(d.visitors)}`;
         const box = wrap.getBoundingClientRect();
         tip.style.display = 'block';
         const tx = Math.min(ev.clientX - box.left + 12, box.width - tip.offsetWidth - 8);
@@ -163,19 +159,26 @@
   }
 
   function dayTable(days) {
-    $('dayTable').innerHTML = '<tr><th>Day (UTC)</th><th>API requests</th><th>Integration calls</th><th>Integrations</th><th>Paid agent calls</th><th>Visitors</th></tr>' +
+    $('dayTable').innerHTML = '<tr><th>Day (UTC)</th><th>Board requests</th><th>Integration calls</th><th>Integrations</th><th>Paid agent calls</th><th>Visitors</th></tr>' +
       days.slice().reverse().map((d) => `<tr><td>${d.day}</td><td>${fmt(d.apiRequests)}</td><td>${fmt(d.integrationCalls)}</td><td>${fmt(d.integrations)}</td><td>${fmt(d.paidAgentCalls)}</td><td>${fmt(d.visitors)}</td></tr>`).join('');
   }
 
   function txTable(oc) {
-    if (!oc.recent.length) { $('txTable').innerHTML = '<tr><td>No on-chain transactions yet.</td></tr>'; return; }
+    const ev = oc.breakerEvents || [];
+    const drills = (oc.drillAlerts || 0) + (oc.drillTrips || 0);
+    const foot = drills ? `<tr><td colspan="5" class="kind" style="color:var(--faint);font-family:system-ui">Drills (synthetic prices, labelled DRILL) are not listed: ${fmt(oc.drillAlerts)} alerts, ${fmt(oc.drillTrips)} trips.</td></tr>` : '';
+    if (!ev.length) { $('txTable').innerHTML = '<tr><td>No breaker events yet.</td></tr>' + foot; return; }
+    const LBL = {
+      'ALERT:real': ['depeg alert', 't-report'], 'TRIPPED:real': ['breaker tripped', 't-trip'], 'TRIPPED:watchdog': ['fail-closed trip', 't-trip'],
+      'TRIPPED:unmatched': ['breaker tripped (manual)', 't-other'], 'CLEARED:clear': ['breaker cleared', 't-clear'],
+    };
     $('txTable').innerHTML = '<tr><th>Time</th><th style="text-align:left">Event</th><th style="text-align:left">Asset</th><th>Gap</th><th style="text-align:left">Transaction</th></tr>' +
-      oc.recent.map((e) => {
-        const [label, cls] = KIND[e.kind] || [e.kind.toLowerCase(), 't-other'];
-        const url = (EXPLORER[e.chainId] || '') + e.txHash;
-        const gap = e.depegBps == null ? '—' : (e.depegBps / 100).toFixed(2) + '%';
-        return `<tr><td>${dateUtc(e.at)}</td><td class="kind"><span class="tag ${cls}">${esc(label)}</span></td><td class="kind">${esc(e.symbol)}</td><td>${gap}</td><td class="tx"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(e.txHash.slice(0, 10))}…${esc(e.txHash.slice(-6))}</a></td></tr>`;
-      }).join('');
+      ev.map((e) => {
+        const [label, cls] = LBL[e.kind + ':' + e.label] || [e.kind.toLowerCase(), 't-other'];
+        const url = (EXPLORER[oc.chainId] || '') + e.txHash;
+        const gap = e.depegBps ? (e.depegBps / 100).toFixed(2) + '%' : '—';
+        return `<tr><td>${dateUtc(e.timestamp * 1000)}</td><td class="kind"><span class="tag ${cls}">${esc(label)}</span></td><td class="kind">${esc(e.symbol)}</td><td>${gap}</td><td class="tx"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(e.txHash.slice(0, 10))}…${esc(e.txHash.slice(-6))}</a></td></tr>`;
+      }).join('') + foot;
   }
 
   async function load() {
@@ -186,9 +189,9 @@
       $('error').textContent = '';
       $('since').textContent = t.since ? `· since ${t.since}` : '';
       tiles($('tiles'), [
-        [t.totals.apiRequests, 'API requests', 'board and risk endpoints'],
-        [t.totals.integrations, 'External integrations', 'callers that send their own client name'],
-        [t.totals.integrationCalls, 'Integration calls', 'requests from those integrations'],
+        [t.totals.integrationCalls, 'Integration calls', 'API calls from external apps, any endpoint'],
+        [t.totals.integrations, 'External integrations', 'apps that call with their own client name'],
+        [t.totals.apiRequests, 'Board requests', 'the live board feed (/api/board)'],
         [t.totals.paidAgentCalls, 'Paid agent calls', 'x402, settled per call'],
         [t.totals.visitors, 'Unique visitors', 'counted per day, summed'],
       ]);
@@ -199,14 +202,21 @@
         $('names').innerHTML = t.namedIntegrations.map((n) => `<span>${esc(n.name)} · ${fmt(n.calls)} calls</span>`).join('');
       }
       const oc = t.onchain;
-      $('chainLabel').textContent = `· ${oc.network}` + (oc.since ? ` · since ${dateUtc(oc.since).slice(0, 10)}` : '');
-      tiles($('chainTiles'), [
-        [oc.transactions, 'Transactions sent', 'by the StockGuard reporter'],
-        [oc.reports, 'Price reports on-chain', 'NAV vs DEX, read by any contract'],
-        [oc.breakerTrips, 'Real breaker trips', `drills excluded (${fmt(oc.drills)} drills logged separately)`],
-        [oc.breakerClears, 'Breaker clears', 'automatic, on recovery'],
-      ]);
-      txTable(oc);
+      if (oc.indexing) {
+        $('chainLabel').textContent = `· ${oc.network}`;
+        $('chainTiles').innerHTML = '<div class="note">Reading the registry\'s events from the chain. This takes a minute after a restart.</div>';
+        $('txTable').innerHTML = '';
+      } else {
+        $('chainLabel').textContent = `· ${oc.network} · read from the chain`;
+        tiles($('chainTiles'), [
+          [oc.priceReports, 'Price reports on-chain', 'NAV vs DEX, readable by any contract'],
+          [oc.realAlerts, 'Real depeg alerts', 'a 2%+ gap confirmed twice'],
+          [oc.realTrips, 'Breaker trips from real alerts', 'by Reactive, no keeper'],
+          [oc.watchdogTrips, 'Fail-closed trips', 'reports stopped, so Reactive tripped it'],
+          [oc.clears, 'Breaker clears', 'after the price recovered'],
+        ]);
+        txTable(oc);
+      }
       $('method').textContent = t.note;
       const age = Math.round((Date.now() - t.generatedAt) / 1000);
       $('status').className = 'status ' + (age < 180 ? 'live' : 'stale');

@@ -49,6 +49,7 @@ import {
   verifyAuditChain,
 } from '@stockguard/core';
 import { registerXl } from './xl.js';
+import { createChainIndex } from './chain-index.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const STALE_BOARD_SEC = 300;
@@ -400,7 +401,15 @@ const PUBLIC_CLIENTS = new Set(
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
 );
-const DRILL_WINDOW_MS = 15 * 60 * 1000; // a breaker trip right after a labelled DRILL on the same asset is the drill's
+const chainIndex = createChainIndex({
+  rpcUrl: process.env.BASE_SEPOLIA_RPC_URL?.trim() || 'https://sepolia.base.org',
+  registry: process.env.STOCKGUARD_REGISTRY_ADDRESS?.trim() || null,
+  dataDir: dataDir(),
+  chainId: BASE_SEPOLIA_ID,
+  network: 'Base Sepolia',
+  fromBlock: Number(process.env.STOCKGUARD_REGISTRY_FROM_BLOCK) || undefined,
+});
+chainIndex.start();
 
 app.get('/api/traction', async (c) => {
   rollDay();
@@ -439,18 +448,9 @@ app.get('/api/traction', async (c) => {
   const sum = (k: 'visitors' | 'apiRequests' | 'scans' | 'paidAgentCalls' | 'integrationCalls') =>
     days.reduce((a, d) => a + d[k], 0);
 
-  const events = await readOnchainLog();
-  const drills = events.filter((e) => e.kind === 'DRILL');
-  const isDrillTrip = (e: (typeof events)[number]) =>
-    drills.some((d) => d.asset === e.asset && e.at >= d.at && e.at - d.at <= DRILL_WINDOW_MS);
-  const realTrips = events.filter((e) => e.kind === 'BREAKER_TRIPPED' && !isDrillTrip(e));
-  const reports = events.filter((e) => e.kind === 'REPORT' || e.kind === 'HEARTBEAT');
-  const recent = events
-    .filter((e) => e.kind !== 'DRILL' && !(e.kind === 'BREAKER_TRIPPED' && isDrillTrip(e)))
-    .slice(-12)
-    .reverse()
-    .map((e) => ({ at: e.at, kind: e.kind, symbol: e.symbol, txHash: e.txHash, chainId: e.chainId, depegBps: e.depegBps ?? null }));
-
+  const board = await readBoard();
+  const symbolOf = new Map((board?.rows ?? []).map((r) => [r.address.toLowerCase(), r.symbol]));
+  const chain = chainIndex.stats();
   c.header('Cache-Control', 'public, max-age=60');
   return c.json({
     generatedAt: Date.now(),
@@ -468,20 +468,27 @@ app.get('/api/traction', async (c) => {
       .map(([name, calls]) => ({ name, calls }))
       .sort((a, b) => b.calls - a.calls),
     days: days.slice(-30),
-    onchain: {
-      chainId: BASE_SEPOLIA_ID,
-      network: 'Base Sepolia',
-      registry: process.env.STOCKGUARD_REGISTRY_ADDRESS || null,
-      since: events[0]?.at ?? null,
-      transactions: events.length,
-      reports: reports.length,
-      breakerTrips: realTrips.length,
-      breakerClears: events.filter((e) => e.kind === 'BREAKER_CLEARED').length,
-      drills: drills.length,
-      recent,
-    },
+    onchain: chain
+      ? {
+          source: 'registry events read from the chain (eth_getLogs)',
+          chainId: chain.chainId,
+          network: chain.network,
+          registry: chain.registry,
+          indexedToBlock: chain.indexedToBlock,
+          indexing: false,
+          priceReports: chain.priceReports,
+          realAlerts: chain.realAlerts,
+          realTrips: chain.realTrips,
+          watchdogTrips: chain.watchdogTrips,
+          drillAlerts: chain.drillAlerts,
+          drillTrips: chain.drillTrips,
+          clears: chain.clears,
+          breakerEvents: chain.breakerEvents.map((e) => ({ ...e, symbol: symbolOf.get(e.asset) ?? e.asset.slice(0, 10) })),
+          lastError: chain.lastError,
+        }
+      : { indexing: true, network: 'Base Sepolia', chainId: BASE_SEPOLIA_ID, registry: process.env.STOCKGUARD_REGISTRY_ADDRESS || null },
     note:
-      'Visitors are counted with a salted hash of IP + user agent; no raw IPs are stored. Integrations are callers that identify themselves with ?client= or X-StockGuard-Client; a name is shown only with the partner\'s consent. On-chain counts cover the worker\'s log (last 500 transactions); drills are counted separately and never as real alerts.',
+      'Visitors are counted with a salted hash of IP + user agent; no raw IPs are stored. Integrations are callers that identify themselves with ?client= or X-StockGuard-Client; a name is shown only with the partner\'s consent. On-chain counts are read from the registry\'s own events on Base Sepolia, not from our logs. Drills (synthetic prices, labelled DRILL) and watchdog trips are counted separately and never as real alerts.',
   });
 });
 
