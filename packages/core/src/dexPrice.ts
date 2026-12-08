@@ -98,3 +98,58 @@ export async function fetchDexQuote(address: string): Promise<DexQuote | null> {
   const { quotes } = await fetchDexQuotes([address]);
   return quotes.get(address.toLowerCase()) ?? null;
 }
+
+/** One Base pool of a token, both sides named (DexScreener token-pairs endpoint). */
+export interface TokenPair {
+  pairAddress: string;
+  dexId: string;
+  url: string | null;
+  labels: string[];
+  base: { address: string; symbol: string | null; name: string | null };
+  quote: { address: string; symbol: string | null; name: string | null };
+  priceUsd: number | null; // price of the base token
+  liquidityUsd: number | null;
+  volume24hUsd: number | null;
+}
+
+interface DsFullPair extends DsPair {
+  labels?: string[];
+  baseToken?: { address?: string; symbol?: string; name?: string };
+  quoteToken?: { address?: string; symbol?: string; name?: string };
+}
+
+const DS_PAIRS_URL = 'https://api.dexscreener.com/token-pairs/v1/base/';
+
+/**
+ * Every Base pool that contains `address` (as base or quote), most liquid first. Used to find what a launch
+ * token is paired with, e.g. a Clanker token launched against MSTRc. Returns [] when DexScreener has nothing
+ * or is down; never throws.
+ */
+export async function fetchTokenPairs(address: string, timeoutMs = 10_000): Promise<TokenPair[]> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(DS_PAIRS_URL + address, { headers: { Accept: 'application/json' }, signal: ctrl.signal });
+    if (!res.ok) return [];
+    const json = (await res.json()) as DsFullPair[] | { pairs?: DsFullPair[] | null } | null;
+    const pairs = Array.isArray(json) ? json : (json?.pairs ?? []);
+    return pairs
+      .filter((p) => p.chainId === 'base' && p.baseToken?.address && p.quoteToken?.address)
+      .map((p) => ({
+        pairAddress: p.pairAddress ?? '',
+        dexId: p.dexId ?? 'unknown',
+        url: p.url ?? null,
+        labels: Array.isArray(p.labels) ? p.labels : [],
+        base: { address: String(p.baseToken!.address).toLowerCase(), symbol: p.baseToken!.symbol ?? null, name: p.baseToken!.name ?? null },
+        quote: { address: String(p.quoteToken!.address).toLowerCase(), symbol: p.quoteToken!.symbol ?? null, name: p.quoteToken!.name ?? null },
+        priceUsd: num(p.priceUsd),
+        liquidityUsd: num(p.liquidity?.usd),
+        volume24hUsd: num(p.volume?.h24),
+      }))
+      .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0));
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}

@@ -38,6 +38,7 @@ import {
   dataDir,
   evaluateTokenizedStockRisk,
   fetchDexQuote,
+  fetchTokenPairs,
   findOfficial,
   getOfficialRegistry,
   isEvmAddress,
@@ -53,7 +54,7 @@ import {
 } from '@stockguard/core';
 import { registerXl } from './xl.js';
 import { createChainIndex } from './chain-index.js';
-import { renderCheckPage, headline, gapPct, type CheckData } from './check-page.js';
+import { renderCheckPage, headline, gapPct, type BreakerView, type CheckData } from './check-page.js';
 import { renderIncidentPage } from './incident-page.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -318,7 +319,7 @@ async function checkToken(address: string): Promise<CheckData> {
   } else {
     const official = findOfficial(address, registry.assets);
     if (!official) {
-      data = { address, verdict: 'NOT_OFFICIAL', checkedAt: Date.now() };
+      data = (await pairedCheck(address, registry.assets)) ?? { address, verdict: 'NOT_OFFICIAL', checkedAt: Date.now() };
     } else {
       const quote = await fetchDexQuote(address);
       let grade: string | null = null;
@@ -359,13 +360,57 @@ async function checkToken(address: string): Promise<CheckData> {
   return data;
 }
 
+/**
+ * A launch token (Clanker, Bankr, BaseStonk, Feel.cash, Sento…) launched against an official tokenized stock:
+ * find its most liquid Base pool whose other side is on the official list, and check that stock. Clanker v4
+ * deploys every token at a vanity address ending in "b07", which is how the launchpad is named here.
+ */
+async function pairedCheck(address: string, assets: Parameters<typeof findOfficial>[1]): Promise<CheckData | null> {
+  const me = address.toLowerCase();
+  const pairs = await fetchTokenPairs(me);
+  for (const p of pairs) {
+    const selfIsBase = p.base.address === me;
+    if (!selfIsBase && p.quote.address !== me) continue;
+    const self = selfIsBase ? p.base : p.quote;
+    const other = selfIsBase ? p.quote : p.base;
+    if (!findOfficial(other.address, assets)) continue;
+    const paired = await checkToken(other.address);
+    if (paired.verdict !== 'OFFICIAL') continue;
+    return {
+      address,
+      verdict: 'PAIRED',
+      symbol: self.symbol,
+      name: self.name,
+      checkedAt: Date.now(),
+      launch: {
+        symbol: self.symbol,
+        name: self.name,
+        launchpad: /b07$/i.test(me) ? 'Clanker' : null,
+        pairAddress: p.pairAddress,
+        dexId: p.dexId,
+        url: p.url,
+        priceUsd: selfIsBase ? p.priceUsd : null,
+        liquidityUsd: p.liquidityUsd,
+        volume24hUsd: p.volume24hUsd,
+      },
+      paired,
+    };
+  }
+  return null;
+}
+
+/** The stock whose breaker matters for this check: the token itself, or the stock a launch token is paired with. */
+const breakerAssetOf = (d: CheckData) => (d.verdict === 'OFFICIAL' ? d.address : d.verdict === 'PAIRED' ? d.paired?.address ?? null : null);
+
 app.get('/api/c/:address', async (c) => {
   const address = c.req.param('address').trim();
   if (!isEvmAddress(address)) return c.redirect('/', 302);
   bump('scans', c);
   const data = await checkToken(address);
+  const asset = breakerAssetOf(data);
+  const breaker = asset ? await breakerFor(asset) : null;
   c.header('Cache-Control', 'public, max-age=60');
-  return c.html(renderCheckPage(data, PUBLIC_ORIGIN));
+  return c.html(renderCheckPage(data, PUBLIC_ORIGIN, breaker));
 });
 
 app.get('/api/check/:address', async (c) => {
@@ -374,7 +419,8 @@ app.get('/api/check/:address', async (c) => {
   bump('scans', c);
   const data = await checkToken(address);
   const h = headline(data);
-  const breaker = data.verdict === 'OFFICIAL' ? await breakerFor(address) : null;
+  const asset = breakerAssetOf(data);
+  const breaker = asset ? await breakerFor(asset) : null;
   c.header('Cache-Control', 'public, max-age=60');
   return c.json({ ...data, gapPct: gapPct(data), headline: h.title, detail: h.detail, breaker, share: `${PUBLIC_ORIGIN}/api/c/${address}`, disclaimer: DISCLAIMER });
 });
@@ -506,8 +552,16 @@ chainIndex.start();
 
 // On-chain breaker state for /api/check: what a contract calling isHealthy(asset) sees right now (cached 30 s).
 const SEPOLIA_SCAN = 'https://sepolia.basescan.org';
-const breakerCache = new Map<string, { at: number; data: unknown }>();
-async function breakerFor(address: string) {
+type BreakerJson = BreakerView & {
+  network: string;
+  chainId: number;
+  registry: string;
+  call: string;
+  healthy: boolean | null;
+  lastIncident: (NonNullable<BreakerView['lastIncident']> & { type: string; alertTx: string | null; clearTx: string | null }) | null;
+};
+const breakerCache = new Map<string, { at: number; data: BreakerJson }>();
+async function breakerFor(address: string): Promise<BreakerJson | null> {
   const key = address.toLowerCase();
   const hit = breakerCache.get(key);
   if (hit && Date.now() - hit.at < 30_000) return hit.data;
@@ -520,7 +574,7 @@ async function breakerFor(address: string) {
     h = { healthy: null, last: null };
   }
   const tx = (hash: string | null) => (hash ? `${SEPOLIA_SCAN}/tx/${hash}` : null);
-  const data = {
+  const data: BreakerJson = {
     network: 'Base Sepolia',
     chainId: BASE_SEPOLIA_ID,
     registry,

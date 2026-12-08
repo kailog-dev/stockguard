@@ -5,9 +5,32 @@
  * og:description) carries the verdict, so the answer is visible before anyone clicks. Served by the API (Caddy
  * already proxies /api/*), so no web-server change is needed. Everything interpolated is escaped.
  */
+/** A launch token (Clanker, Bankr, BaseStonk…) whose pool is paired with an official tokenized stock. */
+export interface LaunchInfo {
+  symbol: string | null;
+  name: string | null;
+  launchpad: string | null; // 'Clanker' when the address carries Clanker's v4 vanity suffix; null when unknown
+  pairAddress: string;
+  dexId: string;
+  url: string | null;
+  priceUsd: number | null;
+  liquidityUsd: number | null;
+  volume24hUsd: number | null;
+}
+
+/** What a contract calling isHealthy(asset) sees right now. */
+export interface BreakerView {
+  state: 'CLEAR' | 'TRIPPED' | 'UNKNOWN';
+  registryUrl: string;
+  lastIncident: { start: string; end: string | null; peakGapPct: number | null; card: string } | null;
+}
+
 export interface CheckData {
   address: string;
-  verdict: 'OFFICIAL' | 'NOT_OFFICIAL' | 'UNAVAILABLE';
+  verdict: 'OFFICIAL' | 'PAIRED' | 'NOT_OFFICIAL' | 'UNAVAILABLE';
+  /** PAIRED only: the launch token itself, and the official stock it is paired with (a full OFFICIAL check). */
+  launch?: LaunchInfo;
+  paired?: CheckData;
   symbol?: string | null;
   name?: string | null;
   nav?: number | null;
@@ -26,6 +49,7 @@ const usd = (n: number | null | undefined) =>
   n == null ? '—' : '$' + (n >= 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : n.toPrecision(5));
 
 export function gapPct(d: CheckData): number | null {
+  if (d.verdict === 'PAIRED') return d.paired ? gapPct(d.paired) : null;
   if (!d.nav || !d.dexPrice) return null;
   return ((d.dexPrice - d.nav) / d.nav) * 100;
 }
@@ -43,6 +67,23 @@ export function headline(d: CheckData): { title: string; detail: string; tone: '
   if (d.verdict === 'UNAVAILABLE') {
     return { title: `Check unavailable for ${short}`, detail: 'The official list could not be read right now. Try again in a minute.', tone: 'warn' };
   }
+  if (d.verdict === 'PAIRED' && d.paired && d.launch) {
+    const p = d.paired;
+    const g = gapPct(p);
+    const gs = g == null ? null : `${g > 0 ? '+' : ''}${g.toFixed(2)}%`;
+    const big = g != null && Math.abs(g) >= 2;
+    const tick = d.launch.symbol ? `$${d.launch.symbol}` : short;
+    const pad = d.launch.launchpad ? `${d.launch.launchpad} token ` : 'Token ';
+    return {
+      title: `${big ? '⚠' : '✓'} ${tick} is paired with ${p.symbol}${gs ? ` · ${p.symbol} ${gs} vs NAV` : ''}`,
+      detail:
+        `${pad}${tick} trades against ${p.symbol} (${p.name ?? 'official Coinbase tokenized stock'}). ` +
+        (gs
+          ? `Its pair asset is ${gs} vs NAV${big ? ': part of this pool\'s value is a stock token trading off its real price' : ''}${p.marketClosed ? ' (US market closed)' : ''}.`
+          : 'No live DEX price for the pair asset right now.'),
+      tone: big ? 'warn' : 'ok',
+    };
+  }
   const g = gapPct(d);
   const who = `${d.symbol ?? 'Token'}${d.name ? ` (${d.name})` : ''}`;
   if (g == null) return { title: `✓ Official: ${who}`, detail: 'Official Coinbase tokenized stock on Base. No live DEX price to compare right now.', tone: 'ok' };
@@ -55,25 +96,45 @@ export function headline(d: CheckData): { title: string; detail: string; tone: '
   };
 }
 
-export function renderCheckPage(d: CheckData, origin: string): string {
+export function renderCheckPage(d: CheckData, origin: string, breaker: BreakerView | null = null): string {
   const h = headline(d);
   const g = gapPct(d);
+  const stock = d.verdict === 'PAIRED' ? d.paired ?? null : d.verdict === 'OFFICIAL' ? d : null;
   const url = `${origin}/api/c/${d.address}`;
   const shareText = `${h.title}\n\nChecked with StockGuard:`;
   const intent = `https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(url)}`;
   const color = h.tone === 'ok' ? '#3ccf8e' : h.tone === 'warn' ? '#f2b84b' : '#ff5c5c';
-  const rows =
-    d.verdict === 'OFFICIAL'
-      ? `<dl>
-          <dt>Token</dt><dd>${esc(d.symbol)} · ${esc(d.name)}</dd>
-          <dt>NAV (Coinbase)</dt><dd>${usd(d.nav)}</dd>
-          <dt>DEX price</dt><dd>${usd(d.dexPrice)}${d.dexName ? ` <span class="dim">· ${esc(d.dexName)}</span>` : ''}</dd>
-          <dt>Gap vs NAV</dt><dd style="color:${color}">${g == null ? '—' : `${g > 0 ? '+' : ''}${g.toFixed(2)}%`}</dd>
-          <dt>Pool liquidity</dt><dd>${d.liquidityUsd == null ? '—' : usd(d.liquidityUsd)}</dd>
-          ${d.grade ? `<dt>Grade</dt><dd>${esc(d.grade)}</dd>` : ''}
-          <dt>US market</dt><dd>${d.marketClosed ? 'closed (NAV = last close)' : 'open'}</dd>
-        </dl>`
+  const launchRows =
+    d.verdict === 'PAIRED' && d.launch
+      ? `<h2>Launch token</h2><dl>
+          <dt>Token</dt><dd>${esc(d.launch.symbol ? '$' + d.launch.symbol : '—')}${d.launch.name ? ` · ${esc(d.launch.name)}` : ''}</dd>
+          <dt>Launchpad</dt><dd>${esc(d.launch.launchpad ?? 'unknown')}</dd>
+          <dt>Paired with</dt><dd>${esc(stock?.symbol)} <span class="dim">· ${esc(d.launch.dexId)}</span></dd>
+          <dt>Pool liquidity</dt><dd>${usd(d.launch.liquidityUsd)}</dd>
+          <dt>24h volume</dt><dd>${usd(d.launch.volume24hUsd)}</dd>
+          ${d.launch.url ? `<dt>Pool</dt><dd><a href="${esc(d.launch.url)}" target="_blank" rel="noopener">DexScreener ↗</a></dd>` : ''}
+        </dl><h2>Pair asset health</h2>`
       : '';
+  const stockRows = stock
+    ? `<dl>
+          <dt>Stock token</dt><dd>${esc(stock.symbol)} · ${esc(stock.name)}</dd>
+          <dt>NAV (Coinbase)</dt><dd>${usd(stock.nav)}</dd>
+          <dt>DEX price</dt><dd>${usd(stock.dexPrice)}${stock.dexName ? ` <span class="dim">· ${esc(stock.dexName)}</span>` : ''}</dd>
+          <dt>Gap vs NAV</dt><dd style="color:${color}">${g == null ? '—' : `${g > 0 ? '+' : ''}${g.toFixed(2)}%`}</dd>
+          <dt>Pool liquidity</dt><dd>${stock.liquidityUsd == null ? '—' : usd(stock.liquidityUsd)}</dd>
+          ${stock.grade ? `<dt>Grade</dt><dd>${esc(stock.grade)}</dd>` : ''}
+          <dt>US market</dt><dd>${stock.marketClosed ? 'closed (NAV = last close)' : 'open'}</dd>
+          ${
+            breaker
+              ? `<dt>Onchain breaker</dt><dd><a href="${esc(breaker.registryUrl)}" target="_blank" rel="noopener" style="color:${breaker.state === 'TRIPPED' ? '#ff5c5c' : breaker.state === 'CLEAR' ? '#3ccf8e' : 'inherit'}">${esc(breaker.state)}</a> <span class="dim">· Base Sepolia</span></dd>` +
+                (breaker.lastIncident
+                  ? `<dt>Last depeg</dt><dd><a href="${esc(breaker.lastIncident.card)}">${breaker.lastIncident.peakGapPct != null ? `peak ${breaker.lastIncident.peakGapPct.toFixed(2)}%` : 'incident'} · ${esc(breaker.lastIncident.start.slice(0, 10))}${breaker.lastIncident.end ? ', cleared' : ', open'} ↗</a></dd>`
+                  : '')
+              : ''
+          }
+        </dl>`
+    : '';
+  const rows = launchRows + stockRows;
   const when = new Date(d.checkedAt).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
   return `<!doctype html>
 <html lang="en"><head>
@@ -106,6 +167,7 @@ export function renderCheckPage(d: CheckData, origin: string): string {
   dl { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; margin:18px 0 0; font-size:14px; }
   dt { color:var(--dim); } dd { margin:0; font-family:ui-monospace,Menlo,monospace; text-align:right; }
   .dim { color:var(--faint); }
+  h2 { margin:20px 0 0; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); }
   .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
   .btn { display:inline-block; padding:9px 14px; border-radius:9px; border:1px solid var(--line); text-decoration:none; font-size:14px; font-weight:600; }
   .btn.primary { background:var(--accent); color:#111; border-color:var(--accent); }
@@ -128,9 +190,9 @@ export function renderCheckPage(d: CheckData, origin: string): string {
     </div>
   </div>
   <form onsubmit="var a=this.a.value.trim(); if(/^0x[0-9a-fA-F]{40}$/.test(a)){location.href='/api/c/'+a;} return false;">
-    <input name="a" placeholder="Check another token: 0x…" autocomplete="off" />
+    <input name="a" placeholder="Stock token, or a Clanker token paired with one: 0x…" autocomplete="off" />
     <button type="submit">Check</button>
   </form>
-  <p class="foot">Checked live against the official Coinbase Tokenized Stocks list and the deepest Base DEX pool. Market-integrity data only, not trading or investment advice. Coinbase tokenized stocks are not offered to US persons. JSON: <a href="/api/check/${esc(d.address)}">/api/check/${esc(d.address.slice(0, 8))}…</a></p>
+  <p class="foot">Checked live against the official Coinbase Tokenized Stocks list and the deepest Base DEX pool. Launch tokens (Clanker, Bankr, BaseStonk…) are checked through the stock they are paired with. Market-integrity data only, not trading or investment advice. Coinbase tokenized stocks are not offered to US persons. JSON: <a href="/api/check/${esc(d.address)}">/api/check/${esc(d.address.slice(0, 8))}…</a></p>
 </div></body></html>`;
 }
