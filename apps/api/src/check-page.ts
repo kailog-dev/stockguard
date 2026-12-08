@@ -1,0 +1,136 @@
+/**
+ * Shareable "Check" page: https://stockguard.dev/api/c/<address>
+ *
+ * One URL per token address that anyone can paste into X, Telegram or Discord. The link preview (og:title /
+ * og:description) carries the verdict, so the answer is visible before anyone clicks. Served by the API (Caddy
+ * already proxies /api/*), so no web-server change is needed. Everything interpolated is escaped.
+ */
+export interface CheckData {
+  address: string;
+  verdict: 'OFFICIAL' | 'NOT_OFFICIAL' | 'UNAVAILABLE';
+  symbol?: string | null;
+  name?: string | null;
+  nav?: number | null;
+  dexPrice?: number | null;
+  dexName?: string | null;
+  liquidityUsd?: number | null;
+  grade?: string | null;
+  marketClosed?: boolean;
+  checkedAt: number;
+}
+
+const esc = (s: unknown) =>
+  String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] as string);
+
+const usd = (n: number | null | undefined) =>
+  n == null ? '—' : '$' + (n >= 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : n.toPrecision(5));
+
+export function gapPct(d: CheckData): number | null {
+  if (!d.nav || !d.dexPrice) return null;
+  return ((d.dexPrice - d.nav) / d.nav) * 100;
+}
+
+/** One line used for the link preview, the page headline and the share text. */
+export function headline(d: CheckData): { title: string; detail: string; tone: 'ok' | 'warn' | 'bad' } {
+  const short = d.address.slice(0, 6) + '…' + d.address.slice(-4);
+  if (d.verdict === 'NOT_OFFICIAL') {
+    return {
+      title: `✗ ${short} is NOT an official tokenized stock`,
+      detail: 'This address is not in the Coinbase Tokenized Stocks list for Base. Treat any "stock" token here as unverified.',
+      tone: 'bad',
+    };
+  }
+  if (d.verdict === 'UNAVAILABLE') {
+    return { title: `Check unavailable for ${short}`, detail: 'The official list could not be read right now. Try again in a minute.', tone: 'warn' };
+  }
+  const g = gapPct(d);
+  const who = `${d.symbol ?? 'Token'}${d.name ? ` (${d.name})` : ''}`;
+  if (g == null) return { title: `✓ Official: ${who}`, detail: 'Official Coinbase tokenized stock on Base. No live DEX price to compare right now.', tone: 'ok' };
+  const gs = `${g > 0 ? '+' : ''}${g.toFixed(2)}%`;
+  const big = Math.abs(g) >= 2;
+  return {
+    title: `✓ Official: ${d.symbol} · DEX ${gs} vs NAV${big ? ' ⚠' : ''}`,
+    detail: `${who} is an official Coinbase tokenized stock. Its deepest Base pool trades ${gs} vs NAV${d.marketClosed ? ' (US market closed: NAV is the last close)' : ''}.`,
+    tone: big ? 'warn' : 'ok',
+  };
+}
+
+export function renderCheckPage(d: CheckData, origin: string): string {
+  const h = headline(d);
+  const g = gapPct(d);
+  const url = `${origin}/api/c/${d.address}`;
+  const shareText = `${h.title}\n\nChecked with StockGuard:`;
+  const intent = `https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(url)}`;
+  const color = h.tone === 'ok' ? '#3ccf8e' : h.tone === 'warn' ? '#f2b84b' : '#ff5c5c';
+  const rows =
+    d.verdict === 'OFFICIAL'
+      ? `<dl>
+          <dt>Token</dt><dd>${esc(d.symbol)} · ${esc(d.name)}</dd>
+          <dt>NAV (Coinbase)</dt><dd>${usd(d.nav)}</dd>
+          <dt>DEX price</dt><dd>${usd(d.dexPrice)}${d.dexName ? ` <span class="dim">· ${esc(d.dexName)}</span>` : ''}</dd>
+          <dt>Gap vs NAV</dt><dd style="color:${color}">${g == null ? '—' : `${g > 0 ? '+' : ''}${g.toFixed(2)}%`}</dd>
+          <dt>Pool liquidity</dt><dd>${d.liquidityUsd == null ? '—' : usd(d.liquidityUsd)}</dd>
+          ${d.grade ? `<dt>Grade</dt><dd>${esc(d.grade)}</dd>` : ''}
+          <dt>US market</dt><dd>${d.marketClosed ? 'closed (NAV = last close)' : 'open'}</dd>
+        </dl>`
+      : '';
+  const when = new Date(d.checkedAt).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  return `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${esc(h.title)} · StockGuard</title>
+<meta name="description" content="${esc(h.detail)}" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="${esc(url)}" />
+<meta property="og:title" content="${esc(h.title)}" />
+<meta property="og:description" content="${esc(h.detail)}" />
+<meta property="og:image" content="${esc(origin)}/og-image.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@kailog_dev" />
+<meta name="twitter:title" content="${esc(h.title)}" />
+<meta name="twitter:description" content="${esc(h.detail)}" />
+<meta name="twitter:image" content="${esc(origin)}/og-image.png" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<style>
+  :root { --bg:#0b0d10; --panel:#12161b; --line:#222932; --text:#e6e9ee; --dim:#8b95a3; --faint:#5a6472; --accent:#f2c14e; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  .wrap { max-width:640px; margin:0 auto; padding:32px 20px 48px; }
+  a { color:inherit; }
+  .brand { display:flex; align-items:center; gap:10px; text-decoration:none; color:var(--dim); font-size:14px; }
+  .brand img { padding:4px; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+  .card { margin-top:18px; background:var(--panel); border:1px solid var(--line); border-top:4px solid ${color}; border-radius:14px; padding:22px; }
+  h1 { margin:0; font-size:22px; line-height:1.3; color:${color}; }
+  .detail { color:var(--dim); margin:10px 0 0; }
+  .addr { font:12.5px ui-monospace,Menlo,monospace; color:var(--faint); word-break:break-all; margin-top:12px; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; margin:18px 0 0; font-size:14px; }
+  dt { color:var(--dim); } dd { margin:0; font-family:ui-monospace,Menlo,monospace; text-align:right; }
+  .dim { color:var(--faint); }
+  .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
+  .btn { display:inline-block; padding:9px 14px; border-radius:9px; border:1px solid var(--line); text-decoration:none; font-size:14px; font-weight:600; }
+  .btn.primary { background:var(--accent); color:#111; border-color:var(--accent); }
+  form { display:flex; gap:8px; margin-top:22px; }
+  input { flex:1; min-width:0; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:9px; padding:9px 12px; font:13px ui-monospace,Menlo,monospace; }
+  button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:9px; padding:9px 14px; font-weight:600; cursor:pointer; }
+  .foot { margin-top:26px; color:var(--faint); font-size:12.5px; }
+</style></head>
+<body><div class="wrap">
+  <a class="brand" href="/"><img src="/logo-mark.svg" width="26" height="26" alt="" />StockGuard · token check</a>
+  <div class="card">
+    <h1>${esc(h.title)}</h1>
+    <p class="detail">${esc(h.detail)}</p>
+    <div class="addr">${esc(d.address)} · checked ${esc(when)}</div>
+    ${rows}
+    <div class="actions">
+      <a class="btn primary" href="${esc(intent)}" target="_blank" rel="noopener">Share on X</a>
+      <a class="btn" href="https://basescan.org/token/${esc(d.address)}" target="_blank" rel="noopener">Basescan</a>
+      <a class="btn" href="/">Live board</a>
+    </div>
+  </div>
+  <form onsubmit="var a=this.a.value.trim(); if(/^0x[0-9a-fA-F]{40}$/.test(a)){location.href='/api/c/'+a;} return false;">
+    <input name="a" placeholder="Check another token: 0x…" autocomplete="off" />
+    <button type="submit">Check</button>
+  </form>
+  <p class="foot">Checked live against the official Coinbase Tokenized Stocks list and the deepest Base DEX pool. Market-integrity data only, not trading or investment advice. Coinbase tokenized stocks are not offered to US persons. JSON: <a href="/api/check/${esc(d.address)}">/api/check/${esc(d.address.slice(0, 8))}…</a></p>
+</div></body></html>`;
+}

@@ -485,6 +485,9 @@ function Checker({ samples, onOpen }: { samples: { label: string; address: strin
           ) : (
             <><b className="text-down">× Not official.</b> {res.message}</>
           )}
+          <a href={`/api/c/${addr.trim()}`} target="_blank" rel="noreferrer" className="mt-2 block text-xs font-semibold text-accent hover:underline">
+            Share this check (link shows the verdict on X / Telegram) →
+          </a>
         </div>
       )}
     </Panel>

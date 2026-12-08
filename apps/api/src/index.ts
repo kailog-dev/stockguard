@@ -14,6 +14,8 @@
  *   GET  /api/agent                    machine-readable description of the paid agent endpoint
  *   GET  /api/xl                       X Layer routing verdicts (apps/api/src/xl.ts)
  *   GET  /api/usage?days=14            daily usage totals (traction, no personal data)
+ *   GET  /api/c/:address              shareable token-check page (verdict in the link preview)
+ *   GET  /api/check/:address          token check as JSON
  *   GET  /api/traction                 public usage board data: totals, daily, on-chain activity (/usage page)
  * Partners identify themselves with ?client=<name> or the X-StockGuard-Client header (counted per day).
  * Paid (agents, x402):
@@ -50,6 +52,7 @@ import {
 } from '@stockguard/core';
 import { registerXl } from './xl.js';
 import { createChainIndex } from './chain-index.js';
+import { renderCheckPage, headline, gapPct, type CheckData } from './check-page.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const STALE_BOARD_SEC = 300;
@@ -293,6 +296,84 @@ app.get('/api/alerts', async (c) => {
   const limit = Math.min(Math.max(Number(c.req.query('limit') ?? 50) || 50, 1), 500);
   const [records, chain] = await Promise.all([readAuditRecords(limit), verifyAuditChain()]);
   return c.json({ chain, records });
+});
+
+// ------------------------------------------------------------------ shareable token check (/api/c/:address)
+// GET /api/c/<address>      HTML page whose link preview shows the verdict (paste it in X / Telegram / Discord)
+// GET /api/check/<address>  the same verdict as JSON
+// Results are cached for 60 s per address so a shared link going viral does not hammer DexScreener.
+const PUBLIC_ORIGIN = (process.env.PUBLIC_APP_URL?.trim() || 'https://stockguard.dev').replace(/\/+$/, '');
+const checkCache = new Map<string, { at: number; data: CheckData }>();
+
+async function checkToken(address: string): Promise<CheckData> {
+  const key = address.toLowerCase();
+  const hit = checkCache.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return hit.data;
+  const registry = await getOfficialRegistry();
+  let data: CheckData;
+  if (registry.source === 'unavailable') {
+    data = { address, verdict: 'UNAVAILABLE', checkedAt: Date.now() };
+  } else {
+    const official = findOfficial(address, registry.assets);
+    if (!official) {
+      data = { address, verdict: 'NOT_OFFICIAL', checkedAt: Date.now() };
+    } else {
+      const quote = await fetchDexQuote(address);
+      let grade: string | null = null;
+      if (official.navPriceUsd && quote) {
+        try {
+          grade = evaluateTokenizedStockRisk({
+            contractAddress: address,
+            officialRegistry: registry.assets,
+            navPriceUsd: official.navPriceUsd,
+            dexPriceUsd: quote.priceUsd,
+            poolLiquidityUsd: quote.liquidityUsd,
+            isMarketClosed: isUsMarketClosed(),
+            navUpdatedAt: official.navUpdatedAt,
+          }).grade;
+        } catch {
+          grade = null;
+        }
+      }
+      data = {
+        address,
+        verdict: 'OFFICIAL',
+        symbol: official.ticker,
+        name: official.name,
+        nav: official.navPriceUsd ?? null,
+        dexPrice: quote?.priceUsd ?? null,
+        dexName: quote?.dexId ?? null,
+        liquidityUsd: quote?.liquidityUsd ?? null,
+        grade,
+        marketClosed: isUsMarketClosed(),
+        checkedAt: Date.now(),
+      };
+    }
+  }
+  if (data.verdict !== 'UNAVAILABLE') {
+    if (checkCache.size > 2_000) checkCache.clear();
+    checkCache.set(key, { at: Date.now(), data });
+  }
+  return data;
+}
+
+app.get('/api/c/:address', async (c) => {
+  const address = c.req.param('address').trim();
+  if (!isEvmAddress(address)) return c.redirect('/', 302);
+  bump('scans', c);
+  const data = await checkToken(address);
+  c.header('Cache-Control', 'public, max-age=60');
+  return c.html(renderCheckPage(data, PUBLIC_ORIGIN));
+});
+
+app.get('/api/check/:address', async (c) => {
+  const address = c.req.param('address').trim();
+  if (!isEvmAddress(address)) return c.json({ error: 'address must be a 0x… 20-byte address' }, 400);
+  bump('scans', c);
+  const data = await checkToken(address);
+  const h = headline(data);
+  c.header('Cache-Control', 'public, max-age=60');
+  return c.json({ ...data, gapPct: gapPct(data), headline: h.title, detail: h.detail, share: `${PUBLIC_ORIGIN}/api/c/${address}`, disclaimer: DISCLAIMER });
 });
 
 app.post('/api/scan', async (c) => {
