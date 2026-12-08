@@ -164,20 +164,20 @@
   }
 
   function txTable(oc) {
-    const ev = oc.breakerEvents || [];
-    const drills = (oc.drillAlerts || 0) + (oc.drillTrips || 0);
-    const foot = drills ? `<tr><td colspan="5" class="kind" style="color:var(--faint);font-family:system-ui">Drills (synthetic prices, labelled DRILL) are not listed: ${fmt(oc.drillAlerts)} alerts, ${fmt(oc.drillTrips)} trips.</td></tr>` : '';
-    if (!ev.length) { $('txTable').innerHTML = '<tr><td>No breaker events yet.</td></tr>' + foot; return; }
-    const LBL = {
-      'ALERT:real': ['depeg alert', 't-report'], 'TRIPPED:real': ['breaker tripped', 't-trip'], 'TRIPPED:watchdog': ['fail-closed trip', 't-trip'],
-      'TRIPPED:unmatched': ['breaker tripped (manual)', 't-other'], 'CLEARED:clear': ['breaker cleared', 't-clear'],
-    };
-    $('txTable').innerHTML = '<tr><th>Time</th><th style="text-align:left">Event</th><th style="text-align:left">Asset</th><th>Gap</th><th style="text-align:left">Transaction</th></tr>' +
-      ev.map((e) => {
-        const [label, cls] = LBL[e.kind + ':' + e.label] || [e.kind.toLowerCase(), 't-other'];
-        const url = (EXPLORER[oc.chainId] || '') + e.txHash;
-        const gap = e.depegBps ? (e.depegBps / 100).toFixed(2) + '%' : '—';
-        return `<tr><td>${dateUtc(e.timestamp * 1000)}</td><td class="kind"><span class="tag ${cls}">${esc(label)}</span></td><td class="kind">${esc(e.symbol)}</td><td>${gap}</td><td class="tx"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(e.txHash.slice(0, 10))}…${esc(e.txHash.slice(-6))}</a></td></tr>`;
+    const list = oc.incidents || [];
+    const foot = oc.drillIncidents ? `<tr><td colspan="6" class="kind" style="color:var(--faint);font-family:system-ui">${fmt(oc.drillIncidents)} drills (synthetic prices, labelled DRILL) are not listed or counted.</td></tr>` : '';
+    if (!list.length) { $('txTable').innerHTML = '<tr><td>No incidents yet.</td></tr>' + foot; return; }
+    const url = (h) => (EXPLORER[oc.chainId] || '') + h;
+    const link = (h) => `<a href="${esc(url(h))}" target="_blank" rel="noopener">${esc(h.slice(0, 10))}…${esc(h.slice(-6))}</a>`;
+    const dur = (a, b) => { const m = Math.round((b - a) / 60); return m < 60 ? m + ' min' : (m / 60).toFixed(1) + ' h'; };
+    const TYPE = { real: ['depeg', 't-trip'], watchdog: ['fail-closed', 't-other'], unmatched: ['manual trip', 't-other'] };
+    $('txTable').innerHTML = '<tr><th>Started</th><th style="text-align:left">Incident</th><th style="text-align:left">Asset</th><th>Peak gap</th><th>Breaker held</th><th style="text-align:left">Alert tx · clear tx</th></tr>' +
+      list.map((i) => {
+        const [label, cls] = TYPE[i.type] || [i.type, 't-other'];
+        const conf = i.alerts > 1 ? ` <span style="color:var(--faint)">×${i.alerts} confirmations</span>` : '';
+        const held = i.end ? dur(i.start, i.end) : '<span class="tag t-trip">still tripped</span>';
+        const gap = i.peakBps ? (i.peakBps / 100).toFixed(2) + '%' : '—';
+        return `<tr><td>${dateUtc(i.start * 1000)}</td><td class="kind"><span class="tag ${cls}">${label}</span>${conf}</td><td class="kind">${esc(i.symbol)}</td><td>${gap}</td><td>${held}</td><td class="tx">${link(i.startTx)}${i.clearTx ? ' · ' + link(i.clearTx) : ''}</td></tr>`;
       }).join('') + foot;
   }
 
@@ -213,10 +213,10 @@
         $('txTable').parentElement.hidden = false;
         $('chainLabel').textContent = `· ${oc.network} · read from the chain`;
         tiles($('chainTiles'), [
+          [oc.realIncidents, 'Real depeg incidents', 'a 2%+ gap, confirmed twice, until the breaker cleared'],
+          [oc.realTrips, 'Breaker trips', `by Reactive, no keeper · ${fmt(oc.realConfirmations)} on-chain confirmations`],
           [oc.priceReports, 'Price reports on-chain', 'NAV vs DEX, readable by any contract'],
-          [oc.realAlerts, 'Real depeg alerts', 'a 2%+ gap confirmed twice'],
-          [oc.realTrips, 'Breaker trips from real alerts', 'by Reactive, no keeper'],
-          [oc.watchdogTrips, 'Fail-closed trips', 'reports stopped, so Reactive tripped it'],
+          [oc.watchdogIncidents, 'Fail-closed trips', 'reports stopped, so Reactive tripped it'],
           [oc.clears, 'Breaker clears', 'after the price recovered'],
         ]);
         txTable(oc);

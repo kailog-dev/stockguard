@@ -416,6 +416,7 @@ const chainIndex = createChainIndex({
   chainId: BASE_SEPOLIA_ID,
   network: 'Base Sepolia',
   fromBlock: Number(process.env.STOCKGUARD_REGISTRY_FROM_BLOCK) || undefined,
+  since: process.env.STOCKGUARD_REGISTRY_SINCE?.trim() || undefined,
 });
 chainIndex.start();
 
@@ -494,18 +495,20 @@ app.get('/api/traction', async (c) => {
           indexedToBlock: chain.indexedToBlock,
           indexing: false,
           priceReports: chain.priceReports,
-          realAlerts: chain.realAlerts,
+          realIncidents: chain.realIncidents,
+          realConfirmations: chain.realConfirmations,
           realTrips: chain.realTrips,
-          watchdogTrips: chain.watchdogTrips,
-          drillAlerts: chain.drillAlerts,
-          drillTrips: chain.drillTrips,
+          openIncidents: chain.openIncidents,
+          watchdogIncidents: chain.watchdogIncidents,
+          drillIncidents: chain.drillIncidents,
           clears: chain.clears,
-          breakerEvents: chain.breakerEvents.map((e) => ({ ...e, symbol: symbolOf.get(e.asset) ?? e.asset.slice(0, 10) })),
+          firstEventAt: chain.firstEventAt,
+          incidents: chain.incidents.map((i) => ({ ...i, symbol: symbolOf.get(i.asset) ?? i.asset.slice(0, 10) })),
           lastError: chain.lastError,
         }
       : { indexing: true, network: 'Base Sepolia', chainId: BASE_SEPOLIA_ID, registry: process.env.STOCKGUARD_REGISTRY_ADDRESS || null, ...chainIndex.status() },
     note:
-      'Visitors are counted with a salted hash of IP + user agent; no raw IPs are stored. Integrations are callers that identify themselves with ?client= or X-StockGuard-Client; a name is shown only with the partner\'s consent. Calls from our own demo pages and the docs placeholder (your-app) are excluded. On-chain counts are read from the registry\'s own events on Base Sepolia, not from our logs. Drills (synthetic prices, labelled DRILL) and watchdog trips are counted separately and never as real alerts.',
+      'Visitors are counted with a salted hash of IP + user agent; no raw IPs are stored. Integrations are callers that identify themselves with ?client= or X-StockGuard-Client; a name is shown only with the partner\'s consent. Calls from our own demo pages and the docs placeholder (your-app) are excluded. On-chain counts are read from the registry\'s own events on Base Sepolia, not from our logs. An incident runs from the first alert to the breaker clearing; while a gap persists the reporter re-confirms it on-chain, and those confirmations are counted inside the incident, not as new alerts. Drills (synthetic prices, labelled DRILL) and watchdog trips are counted separately and never as real incidents.',
   });
 });
 
