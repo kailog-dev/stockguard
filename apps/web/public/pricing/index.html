@@ -62,6 +62,7 @@
   .plan h3 { margin:10px 0 2px; font-size:18px; }
   .price { font:600 34px var(--mono); margin:8px 0 2px; letter-spacing:-0.02em; }
   .price small { font:400 14px system-ui; color:var(--dim); }
+  .promo { align-self:flex-start; font:600 12.5px system-ui; color:var(--ok); background:rgba(60,207,142,.1); border:1px solid rgba(60,207,142,.35); border-radius:7px; padding:4px 8px; margin:2px 0 8px; }
   .plan .for { color:var(--dim); font-size:13.5px; margin:0 0 14px; }
   .plan ul { list-style:none; padding:0; margin:0 0 18px; font-size:14px; flex:1; }
   .plan li { padding:6px 0 6px 22px; position:relative; border-top:1px solid var(--line); }
@@ -151,7 +152,7 @@
       <tr><td>False-alarm control</td><td>Tune confirmation, hysteresis, market hours</td><td>Confirmed alerts, market-closed aware</td></tr>
       <tr><td>Launch tokens paired with a stock</td><td>Map every pool to its pair asset</td><td>Paste a token, done</td></tr>
       <tr><td>On-chain enforcement + proof</td><td>Deploy and run a keeper + breaker</td><td>Registry + Reactive breaker, fail-closed</td></tr>
-      <tr><td>Cost</td><td>Weeks of work + infra</td><td>$99 / month</td></tr>
+      <tr><td>Cost</td><td>Weeks of work + infra</td><td>$<span class="pp">99</span> / 30 days</td></tr>
     </table>
   </div>
 
@@ -174,7 +175,8 @@
     <div class="plan hi">
       <span class="tag">MOST TEAMS</span>
       <h3>Starter</h3>
-      <div class="price">$99 <small>USDC / 30 days</small></div>
+      <div class="price">$<span class="pp">99</span> <small>USDC / 30 days</small></div>
+      <div class="promo" id="promo" hidden></div>
       <p class="for">For apps, vaults, agents and token communities.</p>
       <ul>
         <li>Signed webhooks on every depeg and recovery</li>
@@ -201,17 +203,17 @@
   </div>
 
   <h2 id="buy">Get Starter</h2>
-  <p class="sub">Three steps in your wallet: pay 99 USDC on Base, sign one message to prove it was you, get your API key.</p>
+  <p class="sub">Three steps in your wallet: pay <span class="pp">99</span> USDC on Base, sign one message to prove it was you, get your API key.</p>
   <div class="box">
     <div class="steps">
-      <div class="step on" id="s1"><b>1 · Pay</b>99 USDC on Base</div>
+      <div class="step on" id="s1"><b>1 · Pay</b><span class="pp">99</span> USDC on Base</div>
       <div class="step" id="s2"><b>2 · Sign</b>Proves the payment is yours</div>
       <div class="step" id="s3"><b>3 · Set up</b>Webhook and/or Telegram</div>
     </div>
     <label for="contact">Your Telegram or X handle (for support, optional)</label>
     <input id="contact" placeholder="@yourhandle" autocomplete="off" />
     <div class="row" style="margin-top:14px">
-      <button class="btn primary" id="payBtn">Connect wallet &amp; pay 99 USDC</button>
+      <button class="btn primary" id="payBtn">Connect wallet &amp; pay <span class="pp">99</span> USDC</button>
       <span class="addr">to <span id="payTo">0x80000d4dF2066160E6d0DD60531014E08bD3f726</span> on Base</span>
     </div>
     <div class="msg info" id="payMsg"></div>
@@ -293,7 +295,7 @@ if (sig !== mac || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return res.st
   <div class="faq">
     <div><b>Why not just poll the free API?</b><p>You can. Starter is for when acting late costs money: alerts are confirmed, pushed to you first and signed, so a backend can act on them safely without you running a poller.</p></div>
     <div><b>Is the on-chain breaker on mainnet?</b><p>The registry runs on Base Sepolia today and is free to read. Payments are on Base mainnet. A mainnet registry is next on the roadmap.</p></div>
-    <div><b>What do I get when the 30 days end?</b><p>Alerts stop; nothing else changes. Pay again from the same wallet to extend. Paying 198 USDC covers 60 days.</p></div>
+    <div><b>What do I get when the 30 days end?</b><p>Alerts stop; nothing else changes. Pay again from the same wallet to extend. Paying twice the price at once covers 60 days.</p></div>
     <div><b>Is this trading advice?</b><p>No. StockGuard is market-integrity data. It doesn't trade, route or quote. Coinbase tokenized stocks are not offered to US persons.</p></div>
   </div>
 
@@ -323,7 +325,9 @@ if (sig !== mac || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return res.st
     if (peak) $('p-peak').textContent = (peak / 100).toFixed(2) + '%';
     if (d.totals && d.totals.integrations != null) $('p-int').textContent = d.totals.integrations;
   }).catch(() => {});
-  fetch('/api/plans').then((r) => r.json()).then((p) => { plans = p; $('payTo').textContent = p.payTo; $('botName').textContent = p.telegramBot ? '@' + p.telegramBot : 'our alert bot'; }).catch(() => {});
+  fetch('/api/plans').then((r) => r.json()).then((p) => { plans = p; $('payTo').textContent = p.payTo;
+    document.querySelectorAll('.pp').forEach((el) => (el.textContent = p.starter.priceUsdc));
+    if (p.starter.note) { $('promo').hidden = false; $('promo').textContent = p.starter.note; } $('botName').textContent = p.telegramBot ? '@' + p.telegramBot : 'our alert bot'; }).catch(() => {});
 
   async function wallet() {
     const eth = window.ethereum;
@@ -382,8 +386,8 @@ if (sig !== mac || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return res.st
     const btn = $('payBtn'); btn.disabled = true;
     try {
       const { eth, account } = await wallet();
-      say($('payMsg'), 'Confirm the 99 USDC transfer in your wallet…');
-      const amount = BigInt(plans.starter.priceUsdc) * 1000000n;
+      say($('payMsg'), 'Confirm the ' + plans.starter.priceUsdc + ' USDC transfer in your wallet…');
+      const amount = BigInt(Math.round(Number(plans.starter.priceUsdc) * 1e6));
       const data = '0xa9059cbb' + pad(plans.payTo) + pad(amount.toString(16)) + (plans.builderCodeSuffix || '');
       const hash = await eth.request({ method: 'eth_sendTransaction', params: [{ from: account, to: plans.usdc, data, value: '0x0' }] });
       say($('payMsg'), 'Sent. Waiting for Base to confirm (a few seconds)…');

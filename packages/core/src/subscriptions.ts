@@ -11,7 +11,13 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { dataDir } from './store.js';
 
-export const STARTER_PRICE_USDC = 99;
+/** Starter price in USDC. STARTER_PRICE_USDC overrides it (e.g. 1 for an end-to-end payment test, or a founding price). */
+export const STARTER_PRICE_USDC = (() => {
+  const v = Number(process.env.STARTER_PRICE_USDC);
+  return Number.isFinite(v) && v >= 1 && v <= 10_000 ? v : 99;
+})();
+/** Optional one-line offer shown under the price, e.g. "Founding price for the first 3 teams". */
+export const STARTER_NOTE = process.env.STARTER_NOTE?.trim().slice(0, 120) || null;
 export const STARTER_PERIOD_DAYS = 30;
 /** USDC on Base mainnet (6 decimals). */
 export const BASE_USDC = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';

@@ -45,8 +45,18 @@ export interface CheckData {
 const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] as string);
 
+/** $378,324 · $64.53 · $0.00001065 (tiny launch-token prices keep 4 significant digits) */
 const usd = (n: number | null | undefined) =>
-  n == null ? '—' : '$' + (n >= 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : n.toPrecision(5));
+  n == null
+    ? '—'
+    : '$' +
+      (n >= 1000
+        ? Math.round(n).toLocaleString('en-US')
+        : n >= 1
+          ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          : n === 0
+            ? '0'
+            : Number(n.toPrecision(4)).toString());
 
 export function gapPct(d: CheckData): number | null {
   if (d.verdict === 'PAIRED') return d.paired ? gapPct(d.paired) : null;
@@ -74,8 +84,9 @@ export function headline(d: CheckData): { title: string; detail: string; tone: '
     const big = g != null && Math.abs(g) >= 2;
     const tick = d.launch.symbol ? `$${d.launch.symbol}` : short;
     const pad = d.launch.launchpad ? `${d.launch.launchpad} token ` : 'Token ';
+    // no ✓ here: the check is about the pair asset, it says nothing about the launch token itself
     return {
-      title: `${big ? '⚠' : '✓'} ${tick} is paired with ${p.symbol}${gs ? ` · ${p.symbol} ${gs} vs NAV` : ''}`,
+      title: `${big ? '⚠ ' : ''}${tick} is paired with ${p.symbol}${gs ? ` · ${p.symbol} ${gs} vs NAV` : ''}`,
       detail:
         `${pad}${tick} trades against ${p.symbol} (${p.name ?? 'official Coinbase tokenized stock'}). ` +
         (gs
@@ -108,12 +119,12 @@ export function renderCheckPage(d: CheckData, origin: string, breaker: BreakerVi
     d.verdict === 'PAIRED' && d.launch
       ? `<h2>Launch token</h2><dl>
           <dt>Token</dt><dd>${esc(d.launch.symbol ? '$' + d.launch.symbol : '—')}${d.launch.name ? ` · ${esc(d.launch.name)}` : ''}</dd>
-          <dt>Launchpad</dt><dd>${esc(d.launch.launchpad ?? 'unknown')}</dd>
+          ${d.launch.launchpad ? `<dt>Launchpad</dt><dd>${esc(d.launch.launchpad)}</dd>` : ''}
           <dt>Paired with</dt><dd>${esc(stock?.symbol)} <span class="dim">· ${esc(d.launch.dexId)}</span></dd>
           <dt>Pool liquidity</dt><dd>${usd(d.launch.liquidityUsd)}</dd>
           <dt>24h volume</dt><dd>${usd(d.launch.volume24hUsd)}</dd>
           ${d.launch.url ? `<dt>Pool</dt><dd><a href="${esc(d.launch.url)}" target="_blank" rel="noopener">DexScreener ↗</a></dd>` : ''}
-        </dl><h2>Pair asset health</h2>`
+        </dl><p class="note">StockGuard checks the stock this token trades against, not the token itself.</p><h2>Pair asset health</h2>`
       : '';
   const stockRows = stock
     ? `<dl>
@@ -163,12 +174,13 @@ export function renderCheckPage(d: CheckData, origin: string, breaker: BreakerVi
   .brand { display:flex; align-items:center; gap:10px; text-decoration:none; color:var(--dim); font-size:14px; }
   .brand img { padding:4px; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
   .card { margin-top:18px; background:var(--panel); border:1px solid var(--line); border-top:4px solid ${color}; border-radius:14px; padding:22px; }
-  h1 { margin:0; font-size:22px; line-height:1.3; color:${color}; }
+  h1 { margin:0; font-size:22px; line-height:1.3; color:${color}; text-wrap:balance; }
   .detail { color:var(--dim); margin:10px 0 0; }
   .addr { font:12.5px ui-monospace,Menlo,monospace; color:var(--faint); word-break:break-all; margin-top:12px; }
   dl { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; margin:18px 0 0; font-size:14px; }
   dt { color:var(--dim); } dd { margin:0; font-family:ui-monospace,Menlo,monospace; text-align:right; }
   .dim { color:var(--faint); }
+  .note { margin:10px 0 0; font-size:12.5px; color:var(--faint); }
   h2 { margin:20px 0 0; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); }
   .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
   .btn { display:inline-block; padding:9px 14px; border-radius:9px; border:1px solid var(--line); text-decoration:none; font-size:14px; font-weight:600; }

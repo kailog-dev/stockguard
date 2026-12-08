@@ -18,6 +18,7 @@ import { base } from 'viem/chains';
 import {
   BASE_USDC,
   STARTER_PERIOD_DAYS,
+  STARTER_NOTE,
   STARTER_PRICE_USDC,
   assertSafeWebhookUrl,
   deliverWebhook,
@@ -150,7 +151,7 @@ export function registerBilling(app: Hono, deps: { checkToken: (address: string)
       network: 'Base',
       payTo: PAY_TO,
       usdc: BASE_USDC,
-      starter: { priceUsdc: STARTER_PRICE_USDC, periodDays: STARTER_PERIOD_DAYS },
+      starter: { priceUsdc: STARTER_PRICE_USDC, periodDays: STARTER_PERIOD_DAYS, note: STARTER_NOTE },
       builderCodeSuffix: BUILDER_SUFFIX,
       signMessage: 'StockGuard Starter\\ntx: <tx hash, lower-case>',
     }),
