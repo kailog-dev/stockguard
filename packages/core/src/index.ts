@@ -6,3 +6,5 @@ export * from './store.js';
 export * from './auditLog.js';
 export * from './chains.js';
 export * from './registryAbi.js';
+export * from './subscriptions.js';
+export * from './webhook.js';

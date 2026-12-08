@@ -186,7 +186,7 @@ export function renderCheckPage(d: CheckData, origin: string, breaker: BreakerVi
     <div class="actions">
       <a class="btn primary" href="${esc(intent)}" target="_blank" rel="noopener">Share on X</a>
       <a class="btn" href="https://basescan.org/token/${esc(d.address)}" target="_blank" rel="noopener">Basescan</a>
-      <a class="btn" href="/">Live board</a>
+      <a class="btn" href="/pricing/">Get alerts for this →</a>
     </div>
   </div>
   <form onsubmit="var a=this.a.value.trim(); if(/^0x[0-9a-fA-F]{40}$/.test(a)){location.href='/api/c/'+a;} return false;">

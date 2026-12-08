@@ -622,6 +622,7 @@ export default function App() {
           <nav className="flex items-center gap-2">
             <a href="/usage/" className="hidden rounded-lg border border-line bg-panel px-3 py-2 text-xs font-medium text-muted hover:text-txt md:inline-block">Usage</a>
             <a href="/developers/" className="hidden rounded-lg border border-line bg-panel px-3 py-2 text-xs font-medium text-muted hover:text-txt sm:inline-block">API &amp; Docs</a>
+            <a href="/pricing/" className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs font-semibold text-accent hover:bg-accent/20">Alerts · Pricing</a>
             <a href={TELEGRAM_URL} target="_blank" rel="noreferrer" className="rounded-lg border border-line bg-panel px-3 py-2 text-xs font-medium hover:border-accent/60">Alerts</a>
             <a href={DEMO_URL} target="_blank" rel="noreferrer" className="btn-3d inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-onfill">
               <svg className="h-3 w-3 fill-current" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" /></svg>
@@ -878,7 +879,7 @@ export default function App() {
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
               <a href="/developers/" className="font-semibold text-accent hover:underline">Read the developer docs →</a>
-              <a href={X_URL} target="_blank" rel="noreferrer" className="text-xs text-muted hover:text-accent">Webhook alerts &amp; Starter plan ($99/mo), early access · DM @kailog_dev ↗</a>
+              <a href="/pricing/" className="text-xs text-muted hover:text-accent">Get depeg alerts pushed to your app: signed webhooks &amp; Telegram, $99/mo →</a>
             </div>
           </Panel>
         </div>

@@ -53,6 +53,7 @@ import {
   verifyAuditChain,
 } from '@stockguard/core';
 import { registerXl } from './xl.js';
+import { registerBilling } from './billing.js';
 import { createChainIndex } from './chain-index.js';
 import { renderCheckPage, headline, gapPct, type BreakerView, type CheckData } from './check-page.js';
 import { renderIncidentPage } from './incident-page.js';
@@ -704,6 +705,7 @@ app.get('/api/traction', async (c) => {
 });
 
 registerXl(app);
+registerBilling(app, { checkToken });
 
 app.notFound((c) => c.json({ error: 'Not found' }, 404));
 

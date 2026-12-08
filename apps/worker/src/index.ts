@@ -32,6 +32,7 @@ import { formatAlert, pct } from './format.js';
 import { checkTelegram, sendTelegram } from './telegram.js';
 import { createMirror } from './onchain.js';
 import { createSentinelWatch } from './sentinel-watch.js';
+import { notifySubscribers } from './subscribers.js';
 
 const cfg = loadConfig();
 const mirror = createMirror(cfg.onchain);
@@ -55,6 +56,8 @@ async function handleEvent(e: AlertEvent, board: BoardSnapshot) {
   console.log(`[alert] ${e.kind}${e.quiet ? ' (quiet: re-arm window)' : ''} ${r.symbol} ${pct(r.premiumBps)}`);
 
   // Quiet events are recorded and still reported on-chain (the breaker must stay strict), but not re-posted.
+  // paying subscribers first (signed webhook + their own Telegram chat), then the public channel, then on-chain
+  if (!e.quiet) await notifySubscribers(e, board, { botToken: cfg.telegram?.token ?? process.env.TELEGRAM_BOT_TOKEN?.trim() ?? null, appUrl: cfg.publicAppUrl, registry: cfg.onchain.registry ?? null });
   if (cfg.telegram && !e.quiet) await sendTelegram(cfg.telegram, formatAlert(e, { marketClosed: board.marketClosed, appUrl: cfg.publicAppUrl }));
 
   if (!mirror) return;

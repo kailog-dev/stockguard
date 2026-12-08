@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>StockGuard · Depeg alerts for tokenized stocks on Base</title>
+<meta name="description" content="Signed webhooks and Telegram alerts the moment a tokenized stock on Base drifts off NAV, with on-chain proof. Watch the launch tokens paired with them. $99/mo in USDC on Base." />
+<meta property="og:title" content="StockGuard alerts: know before your users do" />
+<meta property="og:description" content="Signed webhooks + Telegram the moment a tokenized stock on Base drifts off NAV. Watch your Clanker token's pair asset. On-chain proof for every alert." />
+<meta property="og:image" content="https://stockguard.dev/og-image.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@kailog_dev" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<style>
+  :root {
+    --bg:#0b0d10; --panel:#12161b; --panel2:#161b22; --line:#222932; --line2:#2d3540; --text:#e6e9ee; --dim:#8b95a3; --faint:#5a6472;
+    --accent:#f2c14e; --ok:#3ccf8e; --warn:#f2b84b; --bad:#ff5c5c; --blue:#4f8cff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  a { color:inherit; }
+  .wrap { max-width:1080px; margin:0 auto; padding:24px 20px 64px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  .brand { display:flex; align-items:center; gap:10px; text-decoration:none; font-weight:600; }
+  .brand img { padding:5px; border:1px solid var(--line); border-radius:9px; background:var(--panel); }
+  nav { display:flex; gap:8px; flex-wrap:wrap; }
+  nav a { text-decoration:none; font-size:13px; color:var(--dim); border:1px solid var(--line); border-radius:8px; padding:6px 10px; background:var(--panel); }
+  nav a:hover { color:var(--text); }
+
+  .hero { margin:56px 0 8px; max-width:780px; }
+  .eyebrow { font:600 12px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--accent); }
+  h1 { font-size:44px; line-height:1.08; letter-spacing:-0.025em; margin:12px 0 14px; }
+  .lede { font-size:18px; color:var(--dim); margin:0; }
+  .proof { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:32px 0 0; }
+  .proof div { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .proof b { display:block; font:600 26px var(--mono); font-variant-numeric:tabular-nums; }
+  .proof span { color:var(--dim); font-size:13px; }
+  .proof .src { grid-column:1/-1; background:none; border:0; padding:0; color:var(--faint); font-size:12.5px; }
+
+  h2 { font-size:28px; letter-spacing:-0.015em; margin:72px 0 6px; }
+  .sub { color:var(--dim); margin:0 0 22px; max-width:760px; }
+  .why { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+  .why article { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:20px; }
+  .why .n { font:600 12px var(--mono); color:var(--accent); }
+  .why h3 { margin:8px 0 8px; font-size:17px; }
+  .why p { margin:0; color:var(--dim); font-size:14px; }
+  .why code, .mono { font-family:var(--mono); font-size:12.5px; }
+
+  .compare { margin-top:14px; border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  .compare table { width:100%; border-collapse:collapse; font-size:14px; }
+  .compare th, .compare td { padding:11px 14px; border-bottom:1px solid var(--line); text-align:left; }
+  .compare th { font:600 12px system-ui; color:var(--dim); text-transform:uppercase; letter-spacing:.05em; background:var(--panel); }
+  .compare tr:last-child td { border-bottom:0; }
+  .compare td:nth-child(2) { color:var(--dim); }
+  .compare td:nth-child(3) { color:var(--ok); }
+
+  .plans { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; align-items:stretch; }
+  .plan { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:22px; display:flex; flex-direction:column; }
+  .plan.hi { border-color:rgba(242,193,78,.55); box-shadow:0 0 0 1px rgba(242,193,78,.25), 0 18px 50px -24px rgba(242,193,78,.35); background:linear-gradient(180deg,#171b20,#12161b); }
+  .plan .tag { align-self:flex-start; font:600 11px var(--mono); color:#111; background:var(--accent); border-radius:6px; padding:3px 7px; }
+  .plan h3 { margin:10px 0 2px; font-size:18px; }
+  .price { font:600 34px var(--mono); margin:8px 0 2px; letter-spacing:-0.02em; }
+  .price small { font:400 14px system-ui; color:var(--dim); }
+  .plan .for { color:var(--dim); font-size:13.5px; margin:0 0 14px; }
+  .plan ul { list-style:none; padding:0; margin:0 0 18px; font-size:14px; flex:1; }
+  .plan li { padding:6px 0 6px 22px; position:relative; border-top:1px solid var(--line); }
+  .plan li:first-child { border-top:0; }
+  .plan li::before { content:"✓"; position:absolute; left:0; color:var(--ok); font-weight:700; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:11px 16px; border-radius:10px; border:1px solid var(--line2); background:var(--panel2); color:var(--text); text-decoration:none; font:600 14px system-ui; cursor:pointer; }
+  .btn:hover { border-color:var(--dim); }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#111; }
+  .btn.primary:hover { filter:brightness(1.05); }
+  .btn:disabled { opacity:.5; cursor:not-allowed; }
+
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:22px; }
+  .steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:0 0 18px; }
+  .step { border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:13px; color:var(--dim); background:var(--bg); }
+  .step b { display:block; color:var(--text); font-size:13.5px; }
+  .step.on { border-color:rgba(242,193,78,.6); }
+  .step.done { border-color:rgba(60,207,142,.5); }
+  .step.done b::after { content:" ✓"; color:var(--ok); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  label { display:block; font-size:12.5px; color:var(--dim); margin:14px 0 6px; }
+  input, textarea { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line2); border-radius:9px; padding:10px 12px; font:13px var(--mono); }
+  input:focus, textarea:focus { outline:none; border-color:var(--accent); }
+  .msg { margin-top:12px; font-size:13.5px; min-height:20px; }
+  .msg.err { color:var(--bad); } .msg.ok { color:var(--ok); } .msg.info { color:var(--dim); }
+  .keybox { margin-top:14px; border:1px dashed rgba(60,207,142,.6); border-radius:12px; padding:14px; background:rgba(60,207,142,.05); }
+  .keybox code { display:block; word-break:break-all; font:13px var(--mono); margin:6px 0 10px; }
+  .addr { font:12.5px var(--mono); color:var(--dim); word-break:break-all; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  details { margin-top:14px; } summary { cursor:pointer; color:var(--dim); font-size:13.5px; }
+  pre { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; font:12.5px/1.5 var(--mono); color:#cfd6df; }
+  .faq { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .faq div { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .faq b { display:block; margin-bottom:4px; }
+  .faq p { margin:0; color:var(--dim); font-size:14px; }
+  footer { margin-top:56px; padding-top:16px; border-top:1px solid var(--line); color:var(--faint); font-size:12.5px; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  @media (max-width:860px) {
+    h1 { font-size:34px; } .why, .plans, .faq, .grid2 { grid-template-columns:1fr; }
+    .proof { grid-template-columns:repeat(2,minmax(0,1fr)); } .steps { grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="/"><img src="/logo-mark.svg" width="30" height="30" alt="" />StockGuard</a>
+    <nav><a href="/">Live board</a><a href="/usage/">Usage</a><a href="/developers/">API &amp; Docs</a></nav>
+  </header>
+
+  <section class="hero">
+    <div class="eyebrow">Depeg alerts for tokenized stocks on Base</div>
+    <h1>Know a stock token is off its real price before your users trade it.</h1>
+    <p class="lede">Stock tokens trade 24/7. Their NAV doesn't. StockGuard watches every Coinbase tokenized stock on Base and pushes a signed alert to your app the moment one drifts off NAV, with on-chain proof. Reading is free. Being told first is the paid part.</p>
+    <div class="proof" id="proof">
+      <div><b id="p-inc">—</b><span>real depegs caught</span></div>
+      <div><b id="p-peak">—</b><span>largest gap caught</span></div>
+      <div><b id="p-trips">—</b><span>on-chain breaker trips</span></div>
+      <div><b id="p-int">—</b><span>external integrations</span></div>
+      <div class="src">Live from <a href="/usage/">/usage</a>: counted from registry events on-chain, not typed in.</div>
+    </div>
+  </section>
+
+  <h2>Why teams pay for it</h2>
+  <p class="sub">The gap itself is public. What you can't easily build yourself is getting it right, fast, and provable, for every stock and every token paired with one.</p>
+  <div class="why">
+    <article>
+      <div class="n">01 · PUSHED FIRST</div>
+      <h3>Signed alerts, before the public channel</h3>
+      <p>A confirmed depeg goes to your webhook and your Telegram chat first, then the public channel, then on-chain. Every webhook is HMAC-signed (<code>X-StockGuard-Signature</code>) so your backend can act on it automatically: pause a market, widen a spread, stop a rebalance.</p>
+    </article>
+    <article>
+      <div class="n">02 · LAUNCH-TOKEN AWARE</div>
+      <h3>Watches the stock your token is paired with</h3>
+      <p>Thousands of Clanker and other launch tokens trade against a stock token. Paste yours: StockGuard finds its pool's stock pair, and alerts you when that stock goes off NAV, which is when part of your pool's value is mispriced.</p>
+    </article>
+    <article>
+      <div class="n">03 · PROVABLE</div>
+      <h3>The same signal your contracts can enforce</h3>
+      <p>Each alert matches an on-chain breaker event your contracts already read with <code>isHealthy(asset)</code>, and a public incident card. It confirms over several polls and knows when the US market is closed, so you don't page your team on a stale NAV.</p>
+    </article>
+  </div>
+
+  <div class="compare">
+    <table>
+      <tr><th></th><th>Build it yourself</th><th>StockGuard Starter</th></tr>
+      <tr><td>Official token list + NAV for every stock</td><td>Integrate the issuer API, track listings</td><td>Done, updated every poll</td></tr>
+      <tr><td>Deepest DEX pool per stock</td><td>Index pools across DEXs</td><td>Done</td></tr>
+      <tr><td>False-alarm control</td><td>Tune confirmation, hysteresis, market hours</td><td>Confirmed alerts, market-closed aware</td></tr>
+      <tr><td>Launch tokens paired with a stock</td><td>Map every pool to its pair asset</td><td>Paste a token, done</td></tr>
+      <tr><td>On-chain enforcement + proof</td><td>Deploy and run a keeper + breaker</td><td>Registry + Reactive breaker, fail-closed</td></tr>
+      <tr><td>Cost</td><td>Weeks of work + infra</td><td>$99 / month</td></tr>
+    </table>
+  </div>
+
+  <h2>Plans</h2>
+  <p class="sub">Pay in USDC on Base. No card, no account: your wallet is your login.</p>
+  <div class="plans">
+    <div class="plan">
+      <h3>Free</h3>
+      <div class="price">$0</div>
+      <p class="for">For anyone checking a token.</p>
+      <ul>
+        <li>Live NAV vs DEX board</li>
+        <li>Check cards for any token, including launch tokens</li>
+        <li>On-chain <span class="mono">isHealthy(asset)</span> for your contracts</li>
+        <li>Public Telegram alert channel</li>
+        <li>JSON API (fair use)</li>
+      </ul>
+      <a class="btn" href="/">Open the board</a>
+    </div>
+    <div class="plan hi">
+      <span class="tag">MOST TEAMS</span>
+      <h3>Starter</h3>
+      <div class="price">$99 <small>USDC / 30 days</small></div>
+      <p class="for">For apps, vaults, agents and token communities.</p>
+      <ul>
+        <li>Signed webhooks on every depeg and recovery</li>
+        <li>Alerts in your own Telegram chat or group</li>
+        <li>Watch up to 10 launch tokens by their stock pair</li>
+        <li>Pick the stocks you care about</li>
+        <li>Sent before the public channel</li>
+        <li>Direct support from the builder</li>
+      </ul>
+      <a class="btn primary" href="#buy">Get Starter</a>
+    </div>
+    <div class="plan">
+      <h3>Fee-to-Guard</h3>
+      <div class="price">$0 <small>upfront</small></div>
+      <p class="for">For launch tokens paired with a stock.</p>
+      <ul>
+        <li>Share a slice of your token's creator fees instead of paying</li>
+        <li>Alerts posted to your community chat</li>
+        <li>"Guarded by StockGuard" on your token's Check card</li>
+        <li>Incident card your holders can verify</li>
+      </ul>
+      <a class="btn" href="#guard">Apply</a>
+    </div>
+  </div>
+
+  <h2 id="buy">Get Starter</h2>
+  <p class="sub">Three steps in your wallet: pay 99 USDC on Base, sign one message to prove it was you, get your API key.</p>
+  <div class="box">
+    <div class="steps">
+      <div class="step on" id="s1"><b>1 · Pay</b>99 USDC on Base</div>
+      <div class="step" id="s2"><b>2 · Sign</b>Proves the payment is yours</div>
+      <div class="step" id="s3"><b>3 · Set up</b>Webhook and/or Telegram</div>
+    </div>
+    <label for="contact">Your Telegram or X handle (for support, optional)</label>
+    <input id="contact" placeholder="@yourhandle" autocomplete="off" />
+    <div class="row" style="margin-top:14px">
+      <button class="btn primary" id="payBtn">Connect wallet &amp; pay 99 USDC</button>
+      <span class="addr">to <span id="payTo">0x80000d4dF2066160E6d0DD60531014E08bD3f726</span> on Base</span>
+    </div>
+    <div class="msg info" id="payMsg"></div>
+    <details id="manual">
+      <summary>Already paid from this wallet? Claim with the transaction hash</summary>
+      <label for="txIn">Transaction hash (Base mainnet)</label>
+      <input id="txIn" placeholder="0x…" autocomplete="off" />
+      <div class="row" style="margin-top:10px"><button class="btn" id="claimBtn">Sign &amp; claim</button></div>
+      <p class="msg info">Paid from an exchange? Exchanges can't sign, so DM <a href="https://x.com/kailog_dev" target="_blank" rel="noopener">@kailog_dev</a> with the hash and we'll activate it by hand.</p>
+    </details>
+    <div id="keyOut" hidden></div>
+  </div>
+
+  <h2 id="manage">Manage your alerts</h2>
+  <p class="sub">Paste your API key to set where alerts go. The key stays in this tab.</p>
+  <div class="box">
+    <label for="keyIn">API key</label>
+    <div class="row"><input id="keyIn" placeholder="sg_live_…" autocomplete="off" style="flex:1" /><button class="btn" id="loadBtn">Load</button></div>
+    <div id="mgr" hidden>
+      <div class="msg info" id="subInfo"></div>
+      <div class="grid2">
+        <div>
+          <label for="hook">Webhook URL (https)</label>
+          <input id="hook" placeholder="https://your-app.com/hooks/stockguard" />
+        </div>
+        <div>
+          <label for="tg">Telegram chat id or @channel</label>
+          <input id="tg" placeholder="-1001234567890" />
+        </div>
+      </div>
+      <label for="syms">Stocks to watch (comma separated; empty = all)</label>
+      <input id="syms" placeholder="MSTRc, TSLAc, NVDAc" />
+      <label for="watch">Launch tokens to watch (one address per line, max 10)</label>
+      <textarea id="watch" rows="3" placeholder="0x… (a Clanker token paired with a stock)"></textarea>
+      <div class="row" style="margin-top:14px">
+        <button class="btn primary" id="saveBtn">Save</button>
+        <button class="btn" id="testBtn">Send a test alert</button>
+      </div>
+      <div class="msg" id="mgrMsg"></div>
+      <details>
+        <summary>Your webhook secret and payload format</summary>
+        <label>Webhook secret (verify X-StockGuard-Signature with it)</label>
+        <input id="secret" readonly />
+        <pre>{
+  "type": "depeg",            // or "recovered"
+  "symbol": "MSTRc",
+  "asset": "0xb2000000000000000000004884b426556b92883d",
+  "navUsd": 61.65, "dexUsd": 67.80, "gapPct": 9.97,
+  "marketClosed": true,
+  "watchTokens": [{ "token": "0x…", "symbol": "BRTC" }],
+  "breaker": { "network": "Base Sepolia", "registry": "0xfBF0…44c4", "call": "isHealthy(address)" },
+  "check": "https://stockguard.dev/api/c/0xb200…883d"
+}
+
+// Node: verify the signature
+const sig = req.headers['x-stockguard-signature'];
+const ts  = req.headers['x-stockguard-timestamp'];
+const mac = 'sha256=' + crypto.createHmac('sha256', SECRET).update(ts + '.' + rawBody).digest('hex');
+if (sig !== mac || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return res.status(401).end();</pre>
+        <p class="msg info">For Telegram: add our bot <b id="botName">(loading…)</b> to your group, then paste the group's chat id (forward a message to @userinfobot to see it). Press "Send a test alert" to confirm.</p>
+      </details>
+    </div>
+  </div>
+
+  <h2 id="guard">Fee-to-Guard for launch tokens</h2>
+  <p class="sub">Launched a token against a stock on Clanker or another launchpad? Route a share of your creator fees to StockGuard instead of paying. Your community gets depeg alerts for your pair asset and your Check card shows it's guarded.</p>
+  <div class="box">
+    <div class="grid2">
+      <div><label for="gTok">Your token address</label><input id="gTok" placeholder="0x…" /></div>
+      <div><label for="gShare">Share of creator fees (%)</label><input id="gShare" type="number" min="1" max="50" value="10" /></div>
+    </div>
+    <label for="gContact">Your Telegram or X handle</label>
+    <input id="gContact" placeholder="@yourhandle" />
+    <div class="row" style="margin-top:14px"><button class="btn primary" id="guardBtn">Check my token &amp; apply</button></div>
+    <div class="msg" id="guardMsg"></div>
+  </div>
+
+  <h2>Questions</h2>
+  <div class="faq">
+    <div><b>Why not just poll the free API?</b><p>You can. Starter is for when acting late costs money: alerts are confirmed, pushed to you first and signed, so a backend can act on them safely without you running a poller.</p></div>
+    <div><b>Is the on-chain breaker on mainnet?</b><p>The registry runs on Base Sepolia today and is free to read. Payments are on Base mainnet. A mainnet registry is next on the roadmap.</p></div>
+    <div><b>What do I get when the 30 days end?</b><p>Alerts stop; nothing else changes. Pay again from the same wallet to extend. Paying 198 USDC covers 60 days.</p></div>
+    <div><b>Is this trading advice?</b><p>No. StockGuard is market-integrity data. It doesn't trade, route or quote. Coinbase tokenized stocks are not offered to US persons.</p></div>
+  </div>
+
+  <footer>
+    <span>StockGuard · market-integrity data for tokenized stocks on Base. Not investment advice. Not offered to US persons.</span>
+    <span><a href="https://x.com/kailog_dev" target="_blank" rel="noopener">@kailog_dev</a> · <a href="https://t.me/stockguard_live" target="_blank" rel="noopener">Telegram</a></span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const BASE_HEX = '0x2105';
+  let plans = { payTo: '0x80000d4df2066160e6d0dd60531014e08bd3f726', usdc: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', starter: { priceUsdc: 99 }, builderCodeSuffix: '' };
+
+  const say = (el, text, kind) => { el.className = 'msg ' + (kind || 'info'); el.textContent = text; };
+  const step = (n) => ['s1', 's2', 's3'].forEach((id, i) => { $(id).className = 'step' + (i < n - 1 ? ' done' : i === n - 1 ? ' on' : ''); });
+  const pad = (hex) => hex.replace(/^0x/, '').toLowerCase().padStart(64, '0');
+  const toHex = (s) => '0x' + Array.from(new TextEncoder().encode(s)).map((b) => b.toString(16).padStart(2, '0')).join('');
+
+  // live proof numbers
+  fetch('/api/traction').then((r) => r.json()).then((d) => {
+    const o = d.onchain || {};
+    if (o.realIncidents != null) $('p-inc').textContent = o.realIncidents;
+    if (o.realTrips != null) $('p-trips').textContent = o.realTrips;
+    const peak = (o.incidents || []).filter((i) => i.type === 'real').reduce((m, i) => Math.max(m, i.peakBps || 0), 0);
+    if (peak) $('p-peak').textContent = (peak / 100).toFixed(2) + '%';
+    if (d.totals && d.totals.integrations != null) $('p-int').textContent = d.totals.integrations;
+  }).catch(() => {});
+  fetch('/api/plans').then((r) => r.json()).then((p) => { plans = p; $('payTo').textContent = p.payTo; $('botName').textContent = p.telegramBot ? '@' + p.telegramBot : 'our alert bot'; }).catch(() => {});
+
+  async function wallet() {
+    const eth = window.ethereum;
+    if (!eth) throw new Error('No wallet found in this browser. Open this page in Coinbase Wallet, MetaMask or Rabby, or use the claim option below.');
+    const [account] = await eth.request({ method: 'eth_requestAccounts' });
+    const chain = await eth.request({ method: 'eth_chainId' });
+    if (chain !== BASE_HEX) {
+      try { await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: BASE_HEX }] }); }
+      catch (e) { throw new Error('Please switch your wallet to Base mainnet.'); }
+    }
+    return { eth, account };
+  }
+
+  async function waitReceipt(eth, hash) {
+    for (let i = 0; i < 90; i++) {
+      const r = await eth.request({ method: 'eth_getTransactionReceipt', params: [hash] }).catch(() => null);
+      if (r) return r;
+      await new Promise((res) => setTimeout(res, 2000));
+    }
+    throw new Error('Still waiting for confirmation. Use "claim with the transaction hash" once it confirms: ' + hash);
+  }
+
+  async function claim(eth, account, hash) {
+    step(2);
+    say($('payMsg'), 'Payment found. Sign one message so only you can claim it (no gas).');
+    const msg = 'StockGuard Starter\ntx: ' + hash.toLowerCase();
+    const signature = await eth.request({ method: 'personal_sign', params: [toHex(msg), account] });
+    say($('payMsg'), 'Verifying the payment on Base…');
+    for (let i = 0; i < 6; i++) {
+      const res = await fetch('/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ txHash: hash, signature, contact: $('contact').value.trim() }) });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) return showKey(d);
+      if (!d.retry) throw new Error(d.error || 'Could not verify the payment.');
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+    throw new Error('The server could not see the transaction yet. Try "claim" again in a minute.');
+  }
+
+  function showKey(d) {
+    step(3);
+    say($('payMsg'), d.renewed ? 'Renewed. A fresh key replaces your old one.' : 'You are in. Copy your key now: it is shown only once.', 'ok');
+    const box = $('keyOut');
+    box.hidden = false;
+    box.className = 'keybox';
+    box.innerHTML = '';
+    const t = document.createElement('div'); t.textContent = 'API key · active ' + d.subscription.daysLeft + ' days';
+    const c = document.createElement('code'); c.textContent = d.apiKey;
+    const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Copy key';
+    b.onclick = () => navigator.clipboard.writeText(d.apiKey).then(() => (b.textContent = 'Copied'));
+    const go = document.createElement('a'); go.className = 'btn primary'; go.href = '#manage'; go.textContent = 'Set up alerts →'; go.style.marginLeft = '8px';
+    go.onclick = () => { $('keyIn').value = d.apiKey; load(); };
+    box.append(t, c, b, go);
+  }
+
+  $('payBtn').onclick = async () => {
+    const btn = $('payBtn'); btn.disabled = true;
+    try {
+      const { eth, account } = await wallet();
+      say($('payMsg'), 'Confirm the 99 USDC transfer in your wallet…');
+      const amount = BigInt(plans.starter.priceUsdc) * 1000000n;
+      const data = '0xa9059cbb' + pad(plans.payTo) + pad(amount.toString(16)) + (plans.builderCodeSuffix || '');
+      const hash = await eth.request({ method: 'eth_sendTransaction', params: [{ from: account, to: plans.usdc, data, value: '0x0' }] });
+      say($('payMsg'), 'Sent. Waiting for Base to confirm (a few seconds)…');
+      const rc = await waitReceipt(eth, hash);
+      if (rc.status !== '0x1') throw new Error('The transfer failed on-chain. Nothing was charged.');
+      await claim(eth, account, hash);
+    } catch (e) {
+      say($('payMsg'), (e && e.message) || 'Cancelled.', 'err');
+    } finally { btn.disabled = false; }
+  };
+
+  $('claimBtn').onclick = async () => {
+    const hash = $('txIn').value.trim();
+    if (!/^0x[0-9a-fA-F]{64}$/.test(hash)) return say($('payMsg'), 'Paste a 0x… transaction hash.', 'err');
+    try { const { eth, account } = await wallet(); await claim(eth, account, hash); }
+    catch (e) { say($('payMsg'), (e && e.message) || 'Cancelled.', 'err'); }
+  };
+
+  // ---- manage
+  const auth = () => ({ Authorization: 'Bearer ' + $('keyIn').value.trim(), 'Content-Type': 'application/json' });
+  async function load() {
+    const m = $('mgrMsg');
+    const res = await fetch('/api/me', { headers: auth() });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) { $('mgr').hidden = true; return alert(d.error || 'Unknown key'); }
+    $('mgr').hidden = false;
+    $('subInfo').textContent = (d.active ? 'Active · ' + d.daysLeft + ' days left' : 'Expired') + ' · paid from ' + d.payer.slice(0, 6) + '…' + d.payer.slice(-4) + ' · ' + d.id;
+    $('subInfo').className = 'msg ' + (d.active ? 'ok' : 'err');
+    $('hook').value = d.webhookUrl || '';
+    $('tg').value = d.telegramChatId || '';
+    $('syms').value = (d.symbols || []).join(', ');
+    $('watch').value = (d.watchTokens || []).map((w) => w.token).join('\n');
+    $('secret').value = d.webhookSecret || '';
+    say(m, (d.watchTokens || []).length ? 'Watching: ' + d.watchTokens.map((w) => (w.symbol ? '$' + w.symbol : w.token.slice(0, 8)) + ' → ' + w.pairedSymbol).join(', ') : '', 'info');
+  }
+  $('loadBtn').onclick = load;
+  $('saveBtn').onclick = async () => {
+    const body = {
+      webhookUrl: $('hook').value.trim() || null,
+      telegramChatId: $('tg').value.trim() || null,
+      symbols: $('syms').value.split(',').map((s) => s.trim()).filter(Boolean),
+      watchTokens: $('watch').value.split(/\s+/).map((s) => s.trim()).filter(Boolean),
+    };
+    say($('mgrMsg'), 'Saving… (launch tokens are checked against their pools)');
+    const res = await fetch('/api/me', { method: 'POST', headers: auth(), body: JSON.stringify(body) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) return say($('mgrMsg'), d.error || 'Could not save', 'err');
+    await load();
+    say($('mgrMsg'), 'Saved. ' + $('mgrMsg').textContent, 'ok');
+  };
+  $('testBtn').onclick = async () => {
+    say($('mgrMsg'), 'Sending…');
+    const res = await fetch('/api/me/test', { method: 'POST', headers: auth() });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) return say($('mgrMsg'), d.error || 'Test failed', 'err');
+    const parts = [];
+    if (d.webhook) parts.push('webhook ' + (d.webhook.ok ? 'delivered (' + d.webhook.status + ')' : 'failed: ' + (d.webhook.error || d.webhook.status)));
+    if (d.telegram != null) parts.push('Telegram ' + (d.telegram ? 'delivered' : 'failed (is the bot in that chat?)'));
+    say($('mgrMsg'), parts.length ? parts.join(' · ') : 'Set a webhook URL or Telegram chat first.', parts.length && !parts.some((p) => p.includes('failed')) ? 'ok' : 'err');
+  };
+
+  // ---- Fee-to-Guard
+  $('guardBtn').onclick = async () => {
+    const m = $('guardMsg');
+    say(m, 'Checking your token\'s pools…');
+    const res = await fetch('/api/guard/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: $('gTok').value.trim(), sharePct: Number($('gShare').value), contact: $('gContact').value.trim() }) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) return say(m, d.error || 'Could not apply', 'err');
+    say(m, d.status === 'pending'
+      ? 'Applied. Your token trades against ' + d.pairedSymbol + '. Next step: add ' + d.payTo + ' as a creator-fee recipient for the share you chose. We\'ll reach out on ' + $('gContact').value.trim() + ' to walk you through it, confirm it on-chain and switch your alerts on.'
+      : 'Already applied. We will confirm on Telegram/X.', 'ok');
+  };
+})();
+</script>
+</body>
+</html>
