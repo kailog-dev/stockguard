@@ -349,6 +349,24 @@ export function createChainIndex(opts: { rpcUrl: string; registry: string | null
       const all = buildIncidents(cache.events, drillTxHashes(opts.dataDir));
       return all.find((i) => i.startTx === h || i.clearTx === h) ?? null;
     },
+    /**
+     * Live breaker state for one asset: isHealthy(asset) read from the registry now, plus its latest
+     * non-drill incident from the index. healthy is null when the registry or the RPC can't be read.
+     */
+    async health(asset: string): Promise<{ healthy: boolean | null; last: Incident | null }> {
+      const a = asset.toLowerCase();
+      let healthy: boolean | null = null;
+      if (opts.registry) {
+        try {
+          const r = await rpc<string>(opts.rpcUrl, 'eth_call', [{ to: opts.registry, data: '0xd4d9bc68' + a.slice(2).padStart(64, '0') }, 'latest']);
+          healthy = BigInt(r) !== 0n;
+        } catch {
+          healthy = null;
+        }
+      }
+      const incs = cache ? buildIncidents(cache.events.filter((e) => e.asset === a), drillTxHashes(opts.dataDir)).filter((i) => i.type !== 'drill') : [];
+      return { healthy, last: incs.length ? incs[incs.length - 1] : null };
+    },
     /** null until the first full scan finishes */
     stats(): (ChainStats & { lastError: string | null }) | null {
       return stats ? { ...stats, lastError } : null;

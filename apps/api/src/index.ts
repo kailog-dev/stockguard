@@ -374,8 +374,9 @@ app.get('/api/check/:address', async (c) => {
   bump('scans', c);
   const data = await checkToken(address);
   const h = headline(data);
+  const breaker = data.verdict === 'OFFICIAL' ? await breakerFor(address) : null;
   c.header('Cache-Control', 'public, max-age=60');
-  return c.json({ ...data, gapPct: gapPct(data), headline: h.title, detail: h.detail, share: `${PUBLIC_ORIGIN}/api/c/${address}`, disclaimer: DISCLAIMER });
+  return c.json({ ...data, gapPct: gapPct(data), headline: h.title, detail: h.detail, breaker, share: `${PUBLIC_ORIGIN}/api/c/${address}`, disclaimer: DISCLAIMER });
 });
 
 app.post('/api/scan', async (c) => {
@@ -502,6 +503,47 @@ const chainIndex = createChainIndex({
   since: process.env.STOCKGUARD_REGISTRY_SINCE?.trim() || undefined,
 });
 chainIndex.start();
+
+// On-chain breaker state for /api/check: what a contract calling isHealthy(asset) sees right now (cached 30 s).
+const SEPOLIA_SCAN = 'https://sepolia.basescan.org';
+const breakerCache = new Map<string, { at: number; data: unknown }>();
+async function breakerFor(address: string) {
+  const key = address.toLowerCase();
+  const hit = breakerCache.get(key);
+  if (hit && Date.now() - hit.at < 30_000) return hit.data;
+  const registry = process.env.STOCKGUARD_REGISTRY_ADDRESS?.trim() || null;
+  if (!registry) return null;
+  let h: { healthy: boolean | null; last: import('./chain-index.js').Incident | null };
+  try {
+    h = await chainIndex.health(key);
+  } catch {
+    h = { healthy: null, last: null };
+  }
+  const tx = (hash: string | null) => (hash ? `${SEPOLIA_SCAN}/tx/${hash}` : null);
+  const data = {
+    network: 'Base Sepolia',
+    chainId: BASE_SEPOLIA_ID,
+    registry,
+    registryUrl: `${SEPOLIA_SCAN}/address/${registry}`,
+    call: 'isHealthy(address asset) returns (bool)',
+    healthy: h.healthy,
+    state: h.healthy == null ? 'UNKNOWN' : h.healthy ? 'CLEAR' : 'TRIPPED',
+    lastIncident: h.last
+      ? {
+          type: h.last.type,
+          start: new Date(h.last.start * 1000).toISOString(),
+          end: h.last.end ? new Date(h.last.end * 1000).toISOString() : null,
+          peakGapPct: h.last.peakBps != null ? h.last.peakBps / 100 : null,
+          alertTx: tx(h.last.startTx),
+          clearTx: tx(h.last.clearTx),
+          card: `${PUBLIC_ORIGIN}/api/i/${h.last.startTx}`,
+        }
+      : null,
+  };
+  if (breakerCache.size > 2_000) breakerCache.clear();
+  breakerCache.set(key, { at: Date.now(), data });
+  return data;
+}
 
 // GET /api/i/<tx>  shareable card for one on-chain incident (any of its alert or clear tx hashes)
 app.get('/api/i/:tx', async (c) => {
