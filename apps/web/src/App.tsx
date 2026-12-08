@@ -617,6 +617,7 @@ export default function App() {
             {board && <span className="hidden rounded-full border border-line bg-panel px-3 py-1 text-xs text-muted tnum lg:inline">Updated {ago(board.generatedAt)} · {utcTime(board.generatedAt)}</span>}
           </div>
           <nav className="flex items-center gap-2">
+            <a href="/usage/" className="hidden rounded-lg border border-line bg-panel px-3 py-2 text-xs font-medium text-muted hover:text-txt md:inline-block">Usage</a>
             <a href="/developers/" className="hidden rounded-lg border border-line bg-panel px-3 py-2 text-xs font-medium text-muted hover:text-txt sm:inline-block">API &amp; Docs</a>
             <a href={TELEGRAM_URL} target="_blank" rel="noreferrer" className="rounded-lg border border-line bg-panel px-3 py-2 text-xs font-medium hover:border-accent/60">Alerts</a>
             <a href={DEMO_URL} target="_blank" rel="noreferrer" className="btn-3d inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-onfill">
@@ -717,7 +718,7 @@ export default function App() {
                       <td className="px-4 py-2.5 text-right tnum">{compact(r.liquidityUsd)}</td>
                       <td className="px-4 py-2.5"><BreakerCell row={r} /></td>
                       <td className="px-4 py-2.5 text-xs text-muted">
-                        {r.status === 'NO_DEX_QUOTE' ? 'no Base pool' : r.status === 'NO_NAV' ? 'no NAV' : r.flags.includes('THIN_DEX_LIQUIDITY_UNDER_50K') ? 'thin pool' : r.flags.includes('NAV_BASIS_UNVERIFIED') ? 'multiplier ≠ 1' : ''}
+                        {r.status === 'NO_DEX_QUOTE' ? 'no Base pool' : r.status === 'NO_NAV' ? 'no NAV' : r.flags.includes('THIN_DEX_LIQUIDITY_UNDER_50K') ? 'thin pool' : r.flags.includes('NAV_BASIS_UNVERIFIED') ? 'multiplier ≠ 1' : [r.dexId, board.marketClosed ? 'after-hours' : null].filter(Boolean).join(' · ')}
                       </td>
                     </tr>
                   ))}
@@ -872,7 +873,10 @@ export default function App() {
                 {copied ? 'Copied' : 'Copy'}
               </button>
             </div>
-            <a href="/developers/" className="mt-3 inline-block text-sm font-semibold text-accent hover:underline">Read the developer docs →</a>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+              <a href="/developers/" className="font-semibold text-accent hover:underline">Read the developer docs →</a>
+              <a href={X_URL} target="_blank" rel="noreferrer" className="text-xs text-muted hover:text-accent">Custom webhooks &amp; Starter ($99/mo) · DM @kailog_dev ↗</a>
+            </div>
           </Panel>
         </div>
 
@@ -911,6 +915,7 @@ export default function App() {
             <a className="hover:text-txt" href={TELEGRAM_URL} target="_blank" rel="noreferrer">Telegram alerts</a>
             <a className="hover:text-txt" href="/developers/">Developer docs</a>
             <a className="hover:text-txt" href="/xl/">X Layer pools</a>
+            <a className="hover:text-txt" href="/usage/">Live usage</a>
           </nav>
         </div>
       </footer>
