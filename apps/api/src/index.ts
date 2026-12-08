@@ -404,6 +404,21 @@ async function pairedCheck(address: string, assets: Parameters<typeof findOffici
 /** The stock whose breaker matters for this check: the token itself, or the stock a launch token is paired with. */
 const breakerAssetOf = (d: CheckData) => (d.verdict === 'OFFICIAL' ? d.address : d.verdict === 'PAIRED' ? d.paired?.address ?? null : null);
 
+/**
+ * The page and its preview image must show the SAME numbers. X and Telegram fetch the page, then the image a few
+ * seconds later; between the two the live gap can move (we saw -0.30% in the image under a +0.65% title). So the
+ * page pins its snapshot under `${address}:${checkedAt}` and points og:image at ?t=<checkedAt>; the image
+ * endpoint renders that exact snapshot when it still has it (10 min), and only falls back to a fresh check.
+ */
+type Snapshot = { data: CheckData; breaker: BreakerView | null };
+const snapshots = new Map<string, { at: number; snap: Snapshot }>();
+const SNAP_TTL_MS = 10 * 60_000;
+function pinSnapshot(address: string, snap: Snapshot) {
+  if (snapshots.size > 2_000) for (const [k, v] of snapshots) if (Date.now() - v.at > SNAP_TTL_MS) snapshots.delete(k);
+  if (snapshots.size > 2_000) snapshots.clear();
+  snapshots.set(`${address.toLowerCase()}:${snap.data.checkedAt}`, { at: Date.now(), snap });
+}
+
 app.get('/api/c/:address', async (c) => {
   const address = c.req.param('address').trim();
   if (!isEvmAddress(address)) return c.redirect('/', 302);
@@ -411,23 +426,30 @@ app.get('/api/c/:address', async (c) => {
   const data = await checkToken(address);
   const asset = breakerAssetOf(data);
   const breaker = asset ? await breakerFor(asset) : null;
+  pinSnapshot(address, { data, breaker });
   c.header('Cache-Control', 'public, max-age=60');
   return c.html(renderCheckPage(data, PUBLIC_ORIGIN, breaker));
 });
 
-// GET /api/og/c/<address>.png  the link-preview image for a Check (verdict, gap, breaker drawn in), cached 5 min
+// GET /api/og/c/<address>.png[?t=<checkedAt>]  link-preview image for a Check (verdict, gap, breaker drawn in)
 const ogCache = new Map<string, { at: number; png: Buffer }>();
 app.get('/api/og/c/:file', async (c) => {
   const address = c.req.param('file').replace(/\.png$/i, '').trim();
   if (!isEvmAddress(address)) return c.redirect('/og-image.png', 302);
-  const key = address.toLowerCase();
+  const t = /^\d{10,14}$/.test(c.req.query('t') ?? '') ? c.req.query('t')! : '';
+  const pinned = t ? snapshots.get(`${address.toLowerCase()}:${t}`) : undefined;
+  const key = pinned ? `${address.toLowerCase()}:${t}` : address.toLowerCase();
   const hit = ogCache.get(key);
-  let png = hit && Date.now() - hit.at < 300_000 ? hit.png : null;
+  let png = hit && Date.now() - hit.at < 60_000 ? hit.png : null;
   if (!png) {
     try {
-      const data = await checkToken(address);
-      const asset = breakerAssetOf(data);
-      png = await renderCheckCard(data, asset ? await breakerFor(asset) : null);
+      let snap = pinned?.snap;
+      if (!snap) {
+        const data = await checkToken(address);
+        const asset = breakerAssetOf(data);
+        snap = { data, breaker: asset ? await breakerFor(asset) : null };
+      }
+      png = await renderCheckCard(snap.data, snap.breaker);
       if (ogCache.size > 500) ogCache.clear();
       ogCache.set(key, { at: Date.now(), png });
     } catch (err) {
@@ -435,7 +457,8 @@ app.get('/api/og/c/:file', async (c) => {
       return c.redirect('/og-image.png', 302);
     }
   }
-  return c.body(new Uint8Array(png), 200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=300' });
+  // a pinned snapshot never changes, so it may be cached for long; the unpinned image follows the live check
+  return c.body(new Uint8Array(png), 200, { 'Content-Type': 'image/png', 'Cache-Control': pinned ? 'public, max-age=86400, immutable' : 'public, max-age=60' });
 });
 
 app.get('/api/check/:address', async (c) => {
