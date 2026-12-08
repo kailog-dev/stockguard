@@ -16,6 +16,7 @@
  *   GET  /api/usage?days=14            daily usage totals (traction, no personal data)
  *   GET  /api/c/:address              shareable token-check page (verdict in the link preview)
  *   GET  /api/check/:address          token check as JSON
+ *   GET  /api/i/:tx                   shareable card for one on-chain incident
  *   GET  /api/traction                 public usage board data: totals, daily, on-chain activity (/usage page)
  * Partners identify themselves with ?client=<name> or the X-StockGuard-Client header (counted per day).
  * Paid (agents, x402):
@@ -53,6 +54,7 @@ import {
 import { registerXl } from './xl.js';
 import { createChainIndex } from './chain-index.js';
 import { renderCheckPage, headline, gapPct, type CheckData } from './check-page.js';
+import { renderIncidentPage } from './incident-page.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const STALE_BOARD_SEC = 300;
@@ -500,6 +502,18 @@ const chainIndex = createChainIndex({
   since: process.env.STOCKGUARD_REGISTRY_SINCE?.trim() || undefined,
 });
 chainIndex.start();
+
+// GET /api/i/<tx>  shareable card for one on-chain incident (any of its alert or clear tx hashes)
+app.get('/api/i/:tx', async (c) => {
+  const tx = c.req.param('tx').trim();
+  if (!/^0x[0-9a-fA-F]{64}$/.test(tx)) return c.redirect('/usage/', 302);
+  const inc = chainIndex.incident(tx);
+  if (!inc) return c.redirect('/usage/', 302);
+  const board = await readBoard();
+  const symbol = (board?.rows ?? []).find((r) => r.address.toLowerCase() === inc.asset)?.symbol ?? inc.asset.slice(0, 10);
+  c.header('Cache-Control', 'public, max-age=300');
+  return c.html(renderIncidentPage({ ...inc, symbol }, PUBLIC_ORIGIN, 'https://sepolia.basescan.org/tx/'));
+});
 
 app.get('/api/traction', async (c) => {
   rollDay();

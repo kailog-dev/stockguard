@@ -342,6 +342,13 @@ export function createChainIndex(opts: { rpcUrl: string; registry: string | null
     status() {
       return { lastError, progress };
     },
+    /** One incident (drills included, so a drill link says DRILL instead of 404), looked up by any of its tx hashes. */
+    incident(tx: string): Incident | null {
+      if (!cache || !stats) return null;
+      const h = tx.toLowerCase();
+      const all = buildIncidents(cache.events, drillTxHashes(opts.dataDir));
+      return all.find((i) => i.startTx === h || i.clearTx === h) ?? null;
+    },
     /** null until the first full scan finishes */
     stats(): (ChainStats & { lastError: string | null }) | null {
       return stats ? { ...stats, lastError } : null;

@@ -177,7 +177,7 @@
         const conf = i.alerts > 1 ? ` <span style="color:var(--faint)">×${i.alerts} confirmations</span>` : '';
         const held = i.end ? dur(i.start, i.end) : '<span class="tag t-trip">still tripped</span>';
         const gap = i.peakBps ? (i.peakBps / 100).toFixed(2) + '%' : '—';
-        return `<tr><td>${dateUtc(i.start * 1000)}</td><td class="kind"><span class="tag ${cls}">${label}</span>${conf}</td><td class="kind">${esc(i.symbol)}</td><td>${gap}</td><td>${held}</td><td class="tx">${link(i.startTx)}${i.clearTx ? ' · ' + link(i.clearTx) : ''}</td></tr>`;
+        return `<tr><td>${dateUtc(i.start * 1000)}</td><td class="kind"><span class="tag ${cls}">${label}</span>${conf}</td><td class="kind">${esc(i.symbol)}</td><td>${gap}</td><td>${held}</td><td class="tx">${link(i.startTx)}${i.clearTx ? ' · ' + link(i.clearTx) : ''} · <a href="/api/i/${esc(i.startTx)}" target="_blank" rel="noopener" style="color:var(--bar-hi)">card ↗</a></td></tr>`;
       }).join('') + foot;
   }
 
