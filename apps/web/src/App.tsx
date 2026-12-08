@@ -875,7 +875,7 @@ export default function App() {
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
               <a href="/developers/" className="font-semibold text-accent hover:underline">Read the developer docs →</a>
-              <a href={X_URL} target="_blank" rel="noreferrer" className="text-xs text-muted hover:text-accent">Custom webhooks &amp; Starter ($99/mo) · DM @kailog_dev ↗</a>
+              <a href={X_URL} target="_blank" rel="noreferrer" className="text-xs text-muted hover:text-accent">Webhook alerts &amp; Starter plan ($99/mo), early access · DM @kailog_dev ↗</a>
             </div>
           </Panel>
         </div>

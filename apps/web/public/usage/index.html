@@ -204,7 +204,9 @@
       const oc = t.onchain;
       if (oc.indexing) {
         $('chainLabel').textContent = `· ${oc.network}`;
-        $('chainTiles').innerHTML = '<div class="note">Reading the registry\'s events from the chain. This takes a minute after a restart.</div>';
+        const p = oc.progress;
+        const pct = p && p.head > p.from ? Math.min(100, Math.round(((p.at - p.from) / (p.head - p.from)) * 100)) : 0;
+        $('chainTiles').innerHTML = `<div class="note">Reading the registry's events from the chain (${pct}%). This takes a few minutes after a restart.</div>`;
         $('txTable').innerHTML = '';
       } else {
         $('chainLabel').textContent = `· ${oc.network} · read from the chain`;

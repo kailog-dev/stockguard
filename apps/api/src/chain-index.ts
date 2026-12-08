@@ -110,6 +110,7 @@ export function createChainIndex(opts: { rpcUrl: string; registry: string | null
   let stats: ChainStats | null = null;
   let running = false;
   let lastError: string | null = null;
+  let progress: { from: number; at: number; head: number } | null = null;
 
   function load(): Cache | null {
     if (!opts.registry) return null;
@@ -180,13 +181,24 @@ export function createChainIndex(opts: { rpcUrl: string; registry: string | null
         firstReportBlock: null,
         events: [],
       };
-      for (let from = c.lastBlock + 1; from <= head; from += STEP) {
-        const to = Math.min(from + STEP - 1, head);
-        const logs = await rpc<Array<{ topics: string[]; data: string; blockNumber: string; transactionHash: string }>>(
-          opts.rpcUrl,
-          'eth_getLogs',
-          [{ address: opts.registry, topics: [[TOPIC.REPORTED, TOPIC.ALERT, TOPIC.TRIPPED, TOPIC.CLEARED]], fromBlock: '0x' + from.toString(16), toBlock: '0x' + to.toString(16) }],
-        );
+      cache = c; // keep progress even if a later chunk fails; the next run resumes from c.lastBlock
+      let step = STEP;
+      for (let from = c.lastBlock + 1; from <= head; ) {
+        const to = Math.min(from + step - 1, head);
+        let logs: Array<{ topics: string[]; data: string; blockNumber: string; transactionHash: string }>;
+        try {
+          logs = await rpc<typeof logs>(opts.rpcUrl, 'eth_getLogs', [
+            { address: opts.registry, topics: [[TOPIC.REPORTED, TOPIC.ALERT, TOPIC.TRIPPED, TOPIC.CLEARED]], fromBlock: '0x' + from.toString(16), toBlock: '0x' + to.toString(16) },
+          ]);
+        } catch (err) {
+          // RPCs cap the block range or the result size: halve the range and retry, down to 500 blocks
+          if (step > 500) {
+            step = Math.floor(step / 2);
+            continue;
+          }
+          throw err;
+        }
+        progress = { from: c.firstBlock, at: to, head };
         for (const l of logs) {
           const t0 = l.topics[0].toLowerCase();
           const block = hexNum(l.blockNumber);
@@ -204,6 +216,9 @@ export function createChainIndex(opts: { rpcUrl: string; registry: string | null
           }
         }
         c.lastBlock = to; // advance only after a chunk fully succeeded
+        from = to + 1;
+        if (step < STEP) step = Math.min(STEP, step * 2);
+        if ((to - c.firstBlock) % (STEP * 5) < step) save(c);
       }
       cache = c;
       save(c);
@@ -212,7 +227,7 @@ export function createChainIndex(opts: { rpcUrl: string; registry: string | null
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
       console.error('[chain-index]', lastError);
-      if (cache) stats = compute(cache); // keep serving what we have
+      // keep serving the last complete result; never publish a half-scanned count
     } finally {
       running = false;
     }
@@ -223,6 +238,10 @@ export function createChainIndex(opts: { rpcUrl: string; registry: string | null
       if (!opts.registry) return;
       void refresh();
       setInterval(() => void refresh(), REFRESH_MS).unref();
+    },
+    /** while the first scan runs: how far it got, and the last error if any */
+    status() {
+      return { lastError, progress };
     },
     /** null until the first scan finishes */
     stats(): (ChainStats & { lastError: string | null }) | null {

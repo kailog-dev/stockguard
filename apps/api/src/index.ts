@@ -486,7 +486,7 @@ app.get('/api/traction', async (c) => {
           breakerEvents: chain.breakerEvents.map((e) => ({ ...e, symbol: symbolOf.get(e.asset) ?? e.asset.slice(0, 10) })),
           lastError: chain.lastError,
         }
-      : { indexing: true, network: 'Base Sepolia', chainId: BASE_SEPOLIA_ID, registry: process.env.STOCKGUARD_REGISTRY_ADDRESS || null },
+      : { indexing: true, network: 'Base Sepolia', chainId: BASE_SEPOLIA_ID, registry: process.env.STOCKGUARD_REGISTRY_ADDRESS || null, ...chainIndex.status() },
     note:
       'Visitors are counted with a salted hash of IP + user agent; no raw IPs are stored. Integrations are callers that identify themselves with ?client= or X-StockGuard-Client; a name is shown only with the partner\'s consent. On-chain counts are read from the registry\'s own events on Base Sepolia, not from our logs. Drills (synthetic prices, labelled DRILL) and watchdog trips are counted separately and never as real alerts.',
   });
