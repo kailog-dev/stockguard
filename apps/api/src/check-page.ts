@@ -9,7 +9,7 @@
 export interface LaunchInfo {
   symbol: string | null;
   name: string | null;
-  launchpad: string | null; // 'Clanker' when the address carries Clanker's v4 vanity suffix; null when unknown
+  launchpad: string | null; // 'Clanker v5' etc. when an official Clanker factory deployed it (checked onchain); null when unknown
   pairAddress: string;
   dexId: string;
   url: string | null;

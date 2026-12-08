@@ -58,6 +58,7 @@ import { createChainIndex } from './chain-index.js';
 import { renderCheckPage, headline, gapPct, type BreakerView, type CheckData } from './check-page.js';
 import { renderIncidentPage } from './incident-page.js';
 import { renderCheckCard } from './og-card.js';
+import { clankerLaunchpad } from './clanker.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const STALE_BOARD_SEC = 300;
@@ -376,8 +377,8 @@ async function checkToken(address: string): Promise<CheckData> {
 
 /**
  * A launch token (Clanker, Bankr, BaseStonk, Feel.cash, Sento…) launched against an official tokenized stock:
- * find its most liquid Base pool whose other side is on the official list, and check that stock. Clanker v4
- * deploys every token at a vanity address ending in "b07", which is how the launchpad is named here.
+ * find its most liquid Base pool whose other side is on the official list, and check that stock. Clanker
+ * launches are recognised onchain by asking the official factories (see clanker.ts).
  */
 async function pairedCheck(address: string, assets: Parameters<typeof findOfficial>[1]): Promise<CheckData | null> {
   const me = address.toLowerCase();
@@ -399,7 +400,7 @@ async function pairedCheck(address: string, assets: Parameters<typeof findOffici
       launch: {
         symbol: self.symbol,
         name: self.name,
-        launchpad: /b07$/i.test(me) ? 'Clanker' : null,
+        launchpad: await clankerLaunchpad(me).catch(() => null),
         pairAddress: p.pairAddress,
         dexId: p.dexId,
         url: p.url,
