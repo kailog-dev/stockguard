@@ -1,6 +1,6 @@
 # OKX X Layer TapeOut — submission
 
-> Live X Layer Mainnet (`196`) pool data + X Layer Testnet (`1952`) verified circuit VM & `RouteGuard` deployment. Ready for 1-command mainnet tape-out via `docs/okx/TAPEOUT_RUNBOOK.md`.
+> Live X Layer Mainnet (`196`) pool data + X Layer Testnet (`1952`) circuit VM & `RouteGuard` deployment, with the netlist hash checked on-chain (`netlistIntact() == true`). Ready for 1-command mainnet tape-out via `docs/okx/TAPEOUT_RUNBOOK.md`.
 
 ## One-liner
 
@@ -12,9 +12,11 @@ The same stock trades in many pools on X Layer, and they are not equal. Live rea
 
 | Stock | Healthy pool | Cost of a $1,000 buy | Thin pool | Cost of a $1,000 buy |
 |---|---|---|---|---|
-| TSLA | wTSLAx/USDC (Uniswap v3) | 0.07 % | wTSLAx/USDG (Uniswap v3) | 31,789 % |
+| TSLA | wTSLAx/USDC (Uniswap v3) | 0.07 % | wTSLAx/USDG (Uniswap v3) | 36,096 % |
 | AAPL | wAAPLx/USDC (Uniswap v3) | 0.12 % | wAAPLx/USDG (Uniswap v3) | 2,129 % |
 | CRCL | — | — | wCRCLx/USDG (Uniswap v3) | 94,087 % |
+
+The thin pools move from minute to minute (the same wTSLAx/USDG pool read 31,789 % earlier on Nov 27); the figures above are single readings, and the live page shows the current ones.
 
 A router or an agent that picks a pool by name alone can lose the whole order. Many pools also use look-alike quote tokens, have broken prices (one wQQQx pool reads $3.4 × 10⁵⁰), or have no independent price to check against.
 
@@ -84,8 +86,8 @@ The public tier stays free on purpose: it is how wallets and agents find the pro
 | Part | How StockGuard XL uses it | Status |
 |---|---|---|
 | TapeOut circuit | The routing rule itself: 16 NAND gates, 6 inputs, 2 outputs, TAP-02 (`0x2dd9…be7e`) | Live on X Layer Testnet `1952` (circuit ID `1`, `netlistIntact() == true`); mainnet runbook ready |
-| `eval` on X Layer | Every verdict can be recomputed on-chain from the six published signals | Verified on-chain across 4 live mainnet pools (`ROUTE_OK`, `THIN`, `STALE`, `THIN+GAP+CONFIRMED`) + `CLOSED` (`CAUTION`) |
-| RouteGuard contract (X Layer) | StockGuard posts each pool's six signals; the contract runs them through the circuit and stores the verdict. Routers read `verdictOf(pool)`. Our server supplies facts, the circuit makes the decision | Deployed & verified on X Layer Testnet `1952` (`0xfBF0…44c4`) |
+| `eval` on X Layer | Every verdict can be recomputed on-chain from the six published signals | Evaluated on-chain on X Layer Testnet with the real signals of 4 live mainnet pools (`ROUTE_OK`, `THIN`, `STALE`, `THIN+GAP+CONFIRMED`) + `CLOSED` (`CAUTION`) |
+| RouteGuard contract (X Layer) | StockGuard posts each pool's six signals; the contract runs them through the circuit and stores the verdict. Routers read `verdictOf(pool)`. Our server supplies facts, the circuit makes the decision | Deployed on X Layer Testnet `1952` (`0xfBF0…44c4`); the constructor refuses to deploy unless the netlist hash matches |
 | Uniswap v3 factory and QuoterV2 on X Layer | Pool authenticity (`getPool`) and real $1,000 quotes on X Layer Mainnet (`196`) | Live (`65` pools indexed every 60s) |
 
 ## Built during the event
@@ -98,7 +100,7 @@ StockGuard started on Base. Everything for X Layer is new and built for TapeOut 
 2. 0:25 Who loses — wallets, routers and agents that pick a pool by name.
 3. 0:40 The page — live verdicts, the "same stock, different pool" cards.
 4. 1:10 The circuit — click a pool, watch the signals light the gates; netlist hash on screen.
-5. 1:40 On X Layer — circuit VM & RouteGuard deployment, `eval` result, 4 live mainnet pools verified on-chain.
+5. 1:40 On X Layer — circuit VM & RouteGuard deployment, `eval` result, signals of 4 live mainnet pools evaluated on-chain.
 6. 2:15 Users and money — free page, $0.001 per agent check, subscriptions for wallets and issuers.
 7. 2:40 Close — read-only, open source, live now.
 
@@ -106,7 +108,7 @@ StockGuard started on Base. Everything for X Layer is new and built for TapeOut 
 
 - Verdict page with the live circuit: [https://stockguard.dev/xl/](https://stockguard.dev/xl/) (click any pool to send its signals through the gates)
 - JSON: [https://stockguard.dev/api/xl](https://stockguard.dev/api/xl)
-- Snapshot at submission (X Layer Mainnet `196`, Dec 7, 2026): **65** pools judged (**41** Uniswap v3 + **24** Uniswap v4) — **15** `ROUTE_OK`, **0** `CAUTION` (US market open at snapshot), **50** `DO_NOT_ROUTE`.
+- Snapshot at submission (X Layer Mainnet `196`, Dec 7, 2026): **65** pools judged (**41** Uniswap v3 + **24** Uniswap v4) — **15** `ROUTE_OK`, **0** `CAUTION` (taken during US market hours; outside them, the `ROUTE_OK` pools drop to `CAUTION`), **50** `DO_NOT_ROUTE`.
 
 ## On-chain (X Layer Testnet, chain 1952 — live mainnet pool signals)
 
@@ -138,5 +140,5 @@ StockGuard XL never routes, swaps or holds funds. It answers one question: "may 
 ## Links
 
 - Repo: [https://github.com/kailog-dev/stockguard](https://github.com/kailog-dev/stockguard) (X Layer code in `apps/worker/src/xl/`, `apps/api/src/xl.ts`, `apps/web/public/xl/`, `contracts/src/xl/RouteGuard.sol`)
-- Demo video: `https://youtu.be/XjI0To-qMRc`
+- Demo video: [https://youtu.be/XjI0To-qMRc](https://youtu.be/XjI0To-qMRc)
 - X: @kailog_dev
