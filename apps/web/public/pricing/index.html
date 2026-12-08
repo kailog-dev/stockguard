@@ -119,7 +119,7 @@
       <div><b id="p-inc">—</b><span>real depegs caught</span></div>
       <div><b id="p-peak">—</b><span>largest gap caught</span></div>
       <div><b id="p-trips">—</b><span>on-chain breaker trips</span></div>
-      <div><b id="p-int">—</b><span>external integrations</span></div>
+      <div><b id="p-int">—</b><span>integrations in production</span></div>
       <div class="src">Live from <a href="/usage/">/usage</a>: counted from registry events on-chain, not typed in.</div>
     </div>
   </section>
@@ -316,15 +316,19 @@ if (sig !== mac || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return res.st
   const pad = (hex) => hex.replace(/^0x/, '').toLowerCase().padStart(64, '0');
   const toHex = (s) => '0x' + Array.from(new TextEncoder().encode(s)).map((b) => b.toString(16).padStart(2, '0')).join('');
 
-  // live proof numbers
-  fetch('/api/traction').then((r) => r.json()).then((d) => {
+  // live proof numbers (retry while the chain index is still catching up)
+  let proofTries = 0;
+  const loadProof = () => fetch('/api/traction').then((r) => r.json()).then((d) => {
     const o = d.onchain || {};
+    if (o.indexing && o.realIncidents == null && ++proofTries < 20) setTimeout(loadProof, 15000);
     if (o.realIncidents != null) $('p-inc').textContent = o.realIncidents;
     if (o.realTrips != null) $('p-trips').textContent = o.realTrips;
     const peak = (o.incidents || []).filter((i) => i.type === 'real').reduce((m, i) => Math.max(m, i.peakBps || 0), 0);
     if (peak) $('p-peak').textContent = (peak / 100).toFixed(2) + '%';
-    if (d.totals && d.totals.integrations != null) $('p-int').textContent = d.totals.integrations;
-  }).catch(() => {});
+    // count only integrations that agreed to be named: a one-off sample click with ?client= is not an integration
+    if (Array.isArray(d.namedIntegrations)) $('p-int').textContent = d.namedIntegrations.length;
+  }).catch(() => { if (++proofTries < 20) setTimeout(loadProof, 15000); });
+  loadProof();
   fetch('/api/plans').then((r) => r.json()).then((p) => { plans = p; $('payTo').textContent = p.payTo;
     document.querySelectorAll('.pp').forEach((el) => (el.textContent = p.starter.priceUsdc));
     if (p.starter.note) { $('promo').hidden = false; $('promo').textContent = p.starter.note; } $('botName').textContent = p.telegramBot ? '@' + p.telegramBot : 'our alert bot'; }).catch(() => {});

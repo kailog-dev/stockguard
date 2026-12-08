@@ -333,6 +333,15 @@ export function createChainIndex(opts: { rpcUrl: string; registry: string | null
   return {
     start() {
       if (!opts.registry) return;
+      // Serve the last saved scan right away. The file is always a complete, contiguous range
+      // [firstBlock..lastBlock] (written only after whole batches), so its counts are exact as of lastBlock,
+      // just behind the head until the first refresh catches up. Without this, every restart showed
+      // "indexing" (empty tiles on /usage and /pricing, incident cards 302) for several minutes.
+      const saved = load();
+      if (saved && saved.events.length) {
+        cache = saved;
+        stats = compute(saved);
+      }
       const loop = async () => {
         const ok = await refresh();
         setTimeout(() => void loop(), ok ? REFRESH_MS : CATCHUP_PAUSE_MS * 30).unref();
