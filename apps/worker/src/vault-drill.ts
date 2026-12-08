@@ -20,6 +20,7 @@ import { baseSepolia } from 'viem/chains';
 import { BASE_SEPOLIA_ID, dataDir, readBoard, txUrl } from '@stockguard/core';
 import { loadConfig } from './config.js';
 import { createMirror } from './onchain.js';
+import { builderSuffixFromEnv } from './builder-code.js';
 
 const VAULT_ABI = parseAbi([
   'function tryDepositCollateral(address asset, uint256 amount) returns (bool accepted)',
@@ -47,7 +48,7 @@ async function main() {
   const registry = cfg.onchain.registry;
   const account = privateKeyToAccount(cfg.onchain.privateKey);
   const pub = createPublicClient({ chain: baseSepolia, transport: http(cfg.onchain.rpcUrl) });
-  const wallet = createWalletClient({ chain: baseSepolia, transport: http(cfg.onchain.rpcUrl), account });
+  const wallet = createWalletClient({ chain: baseSepolia, transport: http(cfg.onchain.rpcUrl), account, dataSuffix: builderSuffixFromEnv() });
 
   const guard = await pub.readContract({ address: vault, abi: VAULT_ABI, functionName: 'guard' });
   if (guard.toLowerCase() !== registry.toLowerCase()) throw new Error(`Vault guard ${guard} is not the registry ${registry}`);

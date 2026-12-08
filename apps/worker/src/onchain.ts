@@ -27,6 +27,7 @@ import {
   type OnchainEvent,
 } from '@stockguard/core';
 import type { WorkerConfig } from './config.js';
+import { builderSuffixFromEnv } from './builder-code.js';
 
 export type Mirror = ReturnType<typeof createMirror>;
 
@@ -35,7 +36,7 @@ export function createMirror(cfg: WorkerConfig['onchain']) {
   const registry = cfg.registry;
   const account = privateKeyToAccount(cfg.privateKey);
   const pub = createPublicClient({ chain: baseSepolia, transport: http(cfg.rpcUrl) });
-  const wallet = createWalletClient({ chain: baseSepolia, transport: http(cfg.rpcUrl), account });
+  const wallet = createWalletClient({ chain: baseSepolia, transport: http(cfg.rpcUrl), account, dataSuffix: builderSuffixFromEnv() });
 
   async function send(fn: 'registerAsset' | 'reportMarket' | 'clearCircuitBreaker' | 'setReporter' | 'setReactiveSender', args: readonly unknown[]) {
     const hash = await wallet.writeContract({

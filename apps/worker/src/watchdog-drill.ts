@@ -23,6 +23,7 @@ import { BASE_SEPOLIA_ID, REACTIVE_LASNA_ID, STOCKGUARD_REGISTRY_ABI, dataDir, r
 import { loadConfig } from './config.js';
 import { createMirror } from './onchain.js';
 import { lasna } from './reactive.js';
+import { builderSuffixFromEnv } from './builder-code.js';
 
 const V2_ABI = parseAbi([
   'function watched() view returns (address[])',
@@ -76,7 +77,7 @@ async function main() {
 
   const base = createPublicClient({ chain: baseSepolia, transport: http(cfg.onchain.rpcUrl) });
   const lasnaPub = createPublicClient({ chain: lasna, transport: http(cfg.onchain.lasnaRpcUrl) });
-  const wallet = createWalletClient({ chain: baseSepolia, transport: http(cfg.onchain.rpcUrl), account: privateKeyToAccount(cfg.onchain.privateKey) });
+  const wallet = createWalletClient({ chain: baseSepolia, transport: http(cfg.onchain.rpcUrl), account: privateKeyToAccount(cfg.onchain.privateKey), dataSuffix: builderSuffixFromEnv() });
 
   // ---- pre-flight: v2 is the registry's reactive sender and its watchdog is on
   const sender = await base.readContract({ address: registry, abi: REGISTRY_EXTRA, functionName: 'reactiveSender' });
