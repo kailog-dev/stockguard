@@ -483,7 +483,7 @@ app.get('/api/check/:address', async (c) => {
   const asset = breakerAssetOf(data);
   const breaker = asset ? await breakerFor(asset) : null;
   c.header('Cache-Control', 'public, max-age=60');
-  return c.json({ ...data, gapPct: gapPct(data), headline: h.title, detail: h.detail, breaker, share: `${PUBLIC_ORIGIN}/api/c/${address}`, disclaimer: DISCLAIMER });
+  return c.json({ ...data, checkedAtIso: new Date(data.checkedAt).toISOString(), gapPct: gapPct(data), headline: h.title, detail: h.detail, breaker, share: `${PUBLIC_ORIGIN}/api/c/${address}`, disclaimer: DISCLAIMER });
 });
 
 app.post('/api/scan', async (c) => {
@@ -619,7 +619,8 @@ type BreakerJson = BreakerView & {
   registry: string;
   call: string;
   healthy: boolean | null;
-  lastIncident: (NonNullable<BreakerView['lastIncident']> & { type: string; alertTx: string | null; clearTx: string | null }) | null;
+  readAt: string;
+  lastIncident: (NonNullable<BreakerView['lastIncident']> & { type: string; alertTx: string | null; clearTx: string | null; alertTxHash: string | null; clearTxHash: string | null }) | null;
 };
 const breakerCache = new Map<string, { at: number; data: BreakerJson }>();
 async function breakerFor(address: string): Promise<BreakerJson | null> {
@@ -642,6 +643,7 @@ async function breakerFor(address: string): Promise<BreakerJson | null> {
     registryUrl: `${SEPOLIA_SCAN}/address/${registry}`,
     call: 'isHealthy(address asset) returns (bool)',
     healthy: h.healthy,
+    readAt: new Date().toISOString(),   // when this breaker state was read onchain (cached up to 30 s)
     // TRIPPED only when the breaker itself is on; an asset the registry doesn't cover yet is NOT_REGISTERED
     state:
       h.healthy == null ? 'UNKNOWN'
@@ -658,6 +660,8 @@ async function breakerFor(address: string): Promise<BreakerJson | null> {
           peakGapPct: h.last.peakBps != null ? h.last.peakBps / 100 : null,
           alertTx: tx(h.last.startTx),
           clearTx: tx(h.last.clearTx),
+          alertTxHash: h.last.startTx ?? null,
+          clearTxHash: h.last.clearTx ?? null,
           card: `${PUBLIC_ORIGIN}/api/i/${h.last.startTx}`,
         }
       : null,
