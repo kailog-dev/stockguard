@@ -20,7 +20,7 @@ export interface LaunchInfo {
 
 /** What a contract calling isHealthy(asset) sees right now. */
 export interface BreakerView {
-  state: 'CLEAR' | 'TRIPPED' | 'UNKNOWN';
+  state: 'CLEAR' | 'TRIPPED' | 'WATCH' | 'NOT_REGISTERED' | 'UNKNOWN';
   registryUrl: string;
   lastIncident: { start: string; end: string | null; peakGapPct: number | null; card: string } | null;
 }

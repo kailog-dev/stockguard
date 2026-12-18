@@ -628,7 +628,7 @@ async function breakerFor(address: string): Promise<BreakerJson | null> {
   if (hit && Date.now() - hit.at < 30_000) return hit.data;
   const registry = process.env.STOCKGUARD_REGISTRY_ADDRESS?.trim() || null;
   if (!registry) return null;
-  let h: { healthy: boolean | null; last: import('./chain-index.js').Incident | null };
+  let h: { healthy: boolean | null; registered?: boolean | null; breakerActive?: boolean | null; last: import('./chain-index.js').Incident | null };
   try {
     h = await chainIndex.health(key);
   } catch {
@@ -642,7 +642,14 @@ async function breakerFor(address: string): Promise<BreakerJson | null> {
     registryUrl: `${SEPOLIA_SCAN}/address/${registry}`,
     call: 'isHealthy(address asset) returns (bool)',
     healthy: h.healthy,
-    state: h.healthy == null ? 'UNKNOWN' : h.healthy ? 'CLEAR' : 'TRIPPED',
+    // TRIPPED only when the breaker itself is on; an asset the registry doesn't cover yet is NOT_REGISTERED
+    state:
+      h.healthy == null ? 'UNKNOWN'
+      : h.registered === false ? 'NOT_REGISTERED'
+      : h.breakerActive === true ? 'TRIPPED'
+      : h.healthy ? 'CLEAR'
+      : h.breakerActive === false ? 'WATCH'
+      : 'TRIPPED',
     lastIncident: h.last
       ? {
           type: h.last.type,
