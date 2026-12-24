@@ -47,6 +47,15 @@
     font-family: Inter, 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     letter-spacing: -0.01em;
   }
+
+  /* press feedback on every button: instant down, soft release */
+  button {
+    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), filter 180ms;
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.98);
+    transition-duration: 50ms;
+  }
 }
 
 @layer utilities {
@@ -57,11 +66,12 @@
     font-feature-settings: 'tnum' 1;
   }
   .btn-3d {
-    transition: transform 80ms ease, filter 80ms ease;
+    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), filter 180ms;
   }
   .btn-3d:active:not(:disabled) {
     transform: scale(0.98);
     filter: brightness(0.92);
+    transition-duration: 50ms;
   }
 }
 
@@ -73,4 +83,20 @@
 }
 .hb-dot {
   animation: hb-beat 2.2s infinite;
+}
+
+/* a check result opens in place, under the field it answers */
+@keyframes open-in {
+  from { opacity: 0; clip-path: inset(0 0 100% 0); }
+  to { opacity: 1; clip-path: inset(0); }
+}
+.open-in {
+  animation: open-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

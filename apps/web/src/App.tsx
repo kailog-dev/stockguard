@@ -496,7 +496,7 @@ function Checker({ samples, onOpen }: { samples: { label: string; address: strin
       )}
       {err && <p className="mt-3 text-sm text-down">{err}</p>}
       {res && tone && (
-        <div className={`mt-3 rounded-lg border p-4 text-sm ${tone.box}`} aria-live="polite">
+        <div className={`open-in mt-3 rounded-lg border p-4 text-sm ${tone.box}`} aria-live="polite">
           <b className={`block break-words text-base ${tone.text}`}>{res.headline}</b>
           <p className="mt-1 break-words text-muted">{res.detail}</p>
           {stock && (
