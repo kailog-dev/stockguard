@@ -10,7 +10,9 @@ export interface LaunchInfo {
   symbol: string | null;
   name: string | null;
   launchpad: string | null; // 'Clanker v5' etc. when an official Clanker factory deployed it (checked onchain); null when unknown
-  pairAddress: string;
+  /** Where the pairing was read: a DexScreener pool, or the launch itself onchain (then there are no market stats yet). */
+  pairSource: 'dexscreener' | 'onchain';
+  pairAddress: string | null;
   dexId: string;
   url: string | null;
   priceUsd: number | null;
@@ -28,6 +30,8 @@ export interface BreakerView {
 export interface CheckData {
   address: string;
   verdict: 'OFFICIAL' | 'PAIRED' | 'NOT_OFFICIAL' | 'UNAVAILABLE';
+  /** NOT_OFFICIAL only: the onchain pair lookup failed, so this may still be a launch token paired with a stock. */
+  pairingUnchecked?: boolean;
   /** PAIRED only: the launch token itself, and the official stock it is paired with (a full OFFICIAL check). */
   launch?: LaunchInfo;
   paired?: CheckData;
@@ -70,7 +74,9 @@ export function headline(d: CheckData): { title: string; detail: string; tone: '
   if (d.verdict === 'NOT_OFFICIAL') {
     return {
       title: `✗ ${short} is NOT an official tokenized stock`,
-      detail: 'This address is not in the Coinbase Tokenized Stocks list for Base. Treat any "stock" token here as unverified.',
+      detail: d.pairingUnchecked
+        ? 'Not in the Coinbase Tokenized Stocks list for Base. We could not check right now whether it is a launch token paired with one: try again in a minute.'
+        : 'This address is not in the Coinbase Tokenized Stocks list for Base. Treat any "stock" token here as unverified.',
       tone: 'bad',
     };
   }
@@ -121,8 +127,12 @@ export function renderCheckPage(d: CheckData, origin: string, breaker: BreakerVi
           <dt>Token</dt><dd>${esc(d.launch.symbol ? '$' + d.launch.symbol : '—')}${d.launch.name ? ` · ${esc(d.launch.name)}` : ''}</dd>
           ${d.launch.launchpad ? `<dt>Launchpad</dt><dd>${esc(d.launch.launchpad)}</dd>` : ''}
           <dt>Paired with</dt><dd>${esc(stock?.symbol)} <span class="dim">· ${esc(d.launch.dexId)}</span></dd>
-          <dt>Pool liquidity</dt><dd>${usd(d.launch.liquidityUsd)}</dd>
-          <dt>24h volume</dt><dd>${usd(d.launch.volume24hUsd)}</dd>
+          ${
+            d.launch.pairSource === 'onchain'
+              ? '<dt>Market data</dt><dd class="dim">not indexed yet · pair read onchain</dd>'
+              : `<dt>Pool liquidity</dt><dd>${usd(d.launch.liquidityUsd)}</dd>
+          <dt>24h volume</dt><dd>${usd(d.launch.volume24hUsd)}</dd>`
+          }
           ${d.launch.url ? `<dt>Pool</dt><dd><a href="${esc(d.launch.url)}" target="_blank" rel="noopener">DexScreener ↗</a></dd>` : ''}
         </dl><p class="note">StockGuard checks the stock this token trades against, not the token itself.</p><h2>Pair asset health</h2>`
       : '';

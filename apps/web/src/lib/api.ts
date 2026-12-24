@@ -1,4 +1,4 @@
-import type { AssetDetail, Board, OnchainInfo, ScanResult, SentinelInfo } from './types';
+import type { AssetDetail, Board, CheckResult, OnchainInfo, SentinelInfo } from './types';
 
 const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
 
@@ -15,16 +15,8 @@ export const fetchOnchain = () => get<OnchainInfo>('/api/onchain');
 export const fetchSentinel = () => get<{ sentinel: SentinelInfo | null }>('/api/sentinel').then((r) => r.sentinel);
 export const fetchAgentInfo = () => get<{ status: string; payment: { network: string; price: string } | null }>('/api/agent');
 
-export async function scanAddress(address: string): Promise<ScanResult> {
-  const res = await fetch(`${API_BASE}/api/scan`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ address }),
-  });
-  const body = (await res.json().catch(() => ({}))) as ScanResult;
-  if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-  return body;
-}
+/** The same check the share page (/api/c/<address>) renders, so the homepage and the link can never disagree. */
+export const checkAddress = (address: string) => get<CheckResult>(`/api/check/${encodeURIComponent(address)}`);
 
 export function apiUrl(path: string): string {
   return `${API_BASE || window.location.origin}${path}`;

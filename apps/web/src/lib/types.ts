@@ -74,17 +74,20 @@ export interface OnchainInfo {
   events: OnchainEvent[];
 }
 
-export interface ScanResult {
+/** GET /api/check/<address> */
+export interface CheckResult {
   address: string;
-  verdict: 'OFFICIAL' | 'NOT_OFFICIAL';
-  symbol?: string;
-  name?: string;
-  message?: string;
-  result?: { depegBps: number; grade: RiskGrade; flags: string[] };
-  /** NAV and DEX price, used to show the gap with its sign (result.depegBps is unsigned) */
-  nav?: number | null;
-  dex?: { priceUsd: number } | null;
-  error?: string;
+  /** PAIRED: a launch token (Clanker…) whose pool is quoted in an official tokenized stock */
+  verdict: 'OFFICIAL' | 'PAIRED' | 'NOT_OFFICIAL' | 'UNAVAILABLE';
+  symbol?: string | null;
+  headline: string;
+  detail: string;
+  /** gap of the stock itself, or of the stock a launch token is paired with */
+  gapPct: number | null;
+  launch?: { symbol: string | null; launchpad: string | null; pairSource: 'dexscreener' | 'onchain'; liquidityUsd: number | null; volume24hUsd: number | null };
+  paired?: { symbol?: string | null; grade?: string | null };
+  grade?: string | null;
+  breaker: null | { state: 'CLEAR' | 'TRIPPED' | 'WATCH' | 'NOT_REGISTERED' | 'UNKNOWN'; registryUrl: string };
 }
 
 export interface SentinelInfo {

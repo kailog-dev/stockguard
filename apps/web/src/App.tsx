@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { apiUrl, fetchAgentInfo, fetchAsset, fetchBoard, fetchOnchain, fetchSentinel, scanAddress } from './lib/api';
+import { apiUrl, fetchAgentInfo, fetchAsset, fetchBoard, fetchOnchain, fetchSentinel, checkAddress } from './lib/api';
 import { attestConfig, publishAttestation, rowReportHash, toE8 } from './lib/attest';
-import type { AssetDetail, Board, BoardRow, OnchainEvent, OnchainInfo, ScanResult, SentinelInfo } from './lib/types';
+import type { AssetDetail, Board, BoardRow, CheckResult, OnchainEvent, OnchainInfo, SentinelInfo } from './lib/types';
 
 const TELEGRAM_URL = import.meta.env.VITE_TELEGRAM_URL || 'https://t.me/stockguard_live';
 const X_URL = import.meta.env.VITE_X_URL || 'https://x.com/kailog_dev';
@@ -11,6 +11,8 @@ const DRILL_VIDEO_URL = 'https://youtu.be/FVRd9YFdoyE';
 const WRITEUP_URL = 'https://github.com/kailog-dev/stockguard/blob/main/docs/SUBMISSION_REACTIVE.md';
 const BLAZE_URL = 'https://blazephoenix.xyz/learn/stockguard-nav-reference/';
 const REFRESH_MS = 30_000;
+// Jensen's Cats, a Clanker v5 launch paired with NVDAc
+const LAUNCH_SAMPLE = '0xCF8966bc1d72bbc7781Db7382737c675E952CCcc';
 const FAKE_ADDRESS = '0x000000000000000000000000000000000000dEaD';
 const REGISTRY = '0xfBF0411b0F2b99680982e3dC69a83B5EF1fb44c4';
 const SENTINEL_V2 = '0x7e663F6E50EdDF4743228bCBDb621dB722f95C72';
@@ -419,38 +421,61 @@ function WatchdogCard({ s, rows, symbolOf }: { s: SentinelInfo | null; rows: Boa
 }
 
 // ------------------------------------------------------------------ token checker
+const CHECK_TONE = {
+  ok: { box: 'border-up/30 bg-up/10', text: 'text-up' },
+  warn: { box: 'border-warn/40 bg-warn/10', text: 'text-warn' },
+  bad: { box: 'border-down/40 bg-down/10', text: 'text-down' },
+} as const;
+
 function Checker({ samples, onOpen }: { samples: { label: string; address: string }[]; onOpen: (symbol: string) => void }) {
   const [addr, setAddr] = useState('');
-  const [res, setRes] = useState<ScanResult | null>(null);
+  const [res, setRes] = useState<CheckResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const valid = /^0x[0-9a-fA-F]{40}$/.test(addr.trim());
   async function go(target = addr) {
     setBusy(true);
     setErr(null);
     setRes(null);
     try {
-      setRes(await scanAddress(target.trim()));
+      setRes(await checkAddress(target.trim()));
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Check failed');
     } finally {
       setBusy(false);
     }
   }
+  const tone = !res ? null : CHECK_TONE[res.verdict === 'NOT_OFFICIAL' ? 'bad' : res.verdict === 'UNAVAILABLE' || Math.abs(res.gapPct ?? 0) >= 2 ? 'warn' : 'ok'];
+  const stock = res?.verdict === 'PAIRED' ? res.paired?.symbol : res?.verdict === 'OFFICIAL' ? res.symbol : null;
+  const grade = res?.verdict === 'PAIRED' ? res.paired?.grade : res?.grade;
   return (
-    <Panel className="p-5">
-      <h2 className="text-lg font-semibold">Verify the official token</h2>
-      <p className="mt-1 text-sm text-muted">Paste a Base token address. We check it against the official Coinbase tokenized-stock list.</p>
-      <div className="mt-3 flex gap-2">
+    <Panel className="p-5 md:p-6" id="sec-check">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Check a stock token or a launch token</h2>
+        <Chip tone="accent">Clanker launches: pair read onchain</Chip>
+      </div>
+      <p className="mt-1 text-sm text-muted">
+        Paste any Base address. Stock token: is it official, and is it trading at its real price? Launch token paired with a stock: which
+        stock, its gap vs NAV, and its breaker state.
+      </p>
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (valid && !busy) go();
+        }}
+      >
         <input
           value={addr}
           onChange={(e) => setAddr(e.target.value)}
-          placeholder="0x…"
+          placeholder="0x… stock token or launch token"
+          aria-label="Token address on Base"
           className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 font-num text-sm outline-none focus:border-accent"
         />
-        <button disabled={busy || !/^0x[0-9a-fA-F]{40}$/.test(addr.trim())} onClick={() => go()} className="btn-3d rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-onfill disabled:opacity-40">
-          {busy ? 'Checking…' : 'Verify'}
+        <button type="submit" disabled={busy || !valid} className="btn-3d rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-onfill disabled:opacity-40">
+          {busy ? 'Checking…' : 'Check'}
         </button>
-      </div>
+      </form>
       {samples.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
           <span className="text-muted">Try:</span>
@@ -470,24 +495,41 @@ function Checker({ samples, onOpen }: { samples: { label: string; address: strin
         </div>
       )}
       {err && <p className="mt-3 text-sm text-down">{err}</p>}
-      {res && (
-        <div className={`mt-3 rounded-lg border p-3 text-sm ${res.verdict === 'OFFICIAL' ? 'border-up/30 bg-up/10' : 'border-down/40 bg-down/10'}`}>
-          {res.verdict === 'OFFICIAL' ? (
-            <>
-              <b className="text-up">✓ Official:</b> {res.symbol} — {res.name}
-              {res.result && <> · {pct(res.nav && res.dex?.priceUsd ? Math.round(((res.dex.priceUsd - res.nav) / res.nav) * 10_000) : res.result.depegBps)} vs NAV · grade {res.result.grade}</>}
-              {res.symbol && (
-                <button onClick={() => onOpen(res.symbol as string)} className="ml-2 font-semibold text-accent underline">
-                  Open chart →
-                </button>
+      {res && tone && (
+        <div className={`mt-3 rounded-lg border p-4 text-sm ${tone.box}`} aria-live="polite">
+          <b className={`block break-words text-base ${tone.text}`}>{res.headline}</b>
+          <p className="mt-1 break-words text-muted">{res.detail}</p>
+          {stock && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {res.launch?.launchpad && <Chip tone="accent">{res.launch.launchpad}</Chip>}
+              {grade && <Chip>{stock} grade {grade}</Chip>}
+              {res.breaker && (
+                <a href={res.breaker.registryUrl} target="_blank" rel="noreferrer">
+                  <Chip tone={res.breaker.state === 'CLEAR' ? 'up' : res.breaker.state === 'TRIPPED' ? 'down' : 'muted'}>
+                    {stock} breaker {res.breaker.state.replace('_', ' ')} · testnet
+                  </Chip>
+                </a>
               )}
-            </>
-          ) : (
-            <><b className="text-down">× Not official.</b> {res.message}</>
+              {res.launch && (
+                <span className="text-xs text-muted tnum">
+                  {res.launch.pairSource === 'onchain'
+                    ? 'Pool not indexed yet: pair read onchain'
+                    : `Pool liquidity ${compact(res.launch.liquidityUsd)} · 24h volume ${compact(res.launch.volume24hUsd)}`}
+                </span>
+              )}
+            </div>
           )}
-          <a href={`/api/c/${addr.trim()}`} target="_blank" rel="noreferrer" className="mt-2 block text-xs font-semibold text-accent hover:underline">
-            Share this check (link shows the verdict on X / Telegram) →
-          </a>
+          {res.verdict === 'PAIRED' && <p className="mt-2 text-xs text-muted">StockGuard checks the stock this token trades against, not the token itself.</p>}
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
+            {stock && (
+              <button onClick={() => onOpen(stock)} className="text-accent hover:underline">
+                Open {stock} chart →
+              </button>
+            )}
+            <a href={`/api/c/${res.address}`} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+              Share this check (link shows the verdict on X / Telegram) →
+            </a>
+          </div>
         </div>
       )}
     </Panel>
@@ -573,7 +615,7 @@ export default function App() {
       .map((s) => board?.rows.find((r) => r.symbol === s))
       .filter((r): r is BoardRow => Boolean(r))
       .map((r) => ({ label: r.symbol, address: r.address as string }));
-    return [...pick, { label: '0x…dEaD (fake)', address: FAKE_ADDRESS }];
+    return [{ label: '$JC (Clanker × NVDAc)', address: LAUNCH_SAMPLE }, ...pick, { label: '0x…dEaD (fake)', address: FAKE_ADDRESS }];
   }, [board]);
 
   const curlText = `curl -i ${apiUrl('/api/agent/risk?symbol=AAPLc')}
@@ -676,6 +718,9 @@ export default function App() {
             </div>
           )}
         </Panel>
+
+        {/* ------------------------------------------------------ token check */}
+        <Checker samples={samples} onOpen={(s) => select(s)} />
 
         {/* ------------------------------------------------------ live board */}
         {board && (
@@ -855,10 +900,8 @@ export default function App() {
           )}
         </Panel>
 
-        {/* ------------------------------------------------------ checker + API */}
-        <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
-          <Checker samples={samples} onOpen={(s) => select(s)} />
-
+        {/* ------------------------------------------------------ API */}
+        <div>
           <Panel className="p-5" id="sec-api">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold">For developers &amp; agents</h2>

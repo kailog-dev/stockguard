@@ -58,7 +58,7 @@ import { createChainIndex } from './chain-index.js';
 import { renderCheckPage, headline, gapPct, type BreakerView, type CheckData } from './check-page.js';
 import { renderIncidentPage } from './incident-page.js';
 import { renderCheckCard } from './og-card.js';
-import { clankerLaunchpad } from './clanker.js';
+import { clankerLaunch } from './clanker.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const STALE_BOARD_SEC = 300;
@@ -317,12 +317,15 @@ async function checkToken(address: string): Promise<CheckData> {
   if (hit && Date.now() - hit.at < 60_000) return hit.data;
   const registry = await getOfficialRegistry();
   let data: CheckData;
+  let lookupComplete = true; // false when an onchain lookup failed: don't cache a "not paired" we could not confirm
   if (registry.source === 'unavailable') {
     data = { address, verdict: 'UNAVAILABLE', checkedAt: Date.now() };
   } else {
     const official = findOfficial(address, registry.assets);
     if (!official) {
-      data = (await pairedCheck(address, registry.assets)) ?? { address, verdict: 'NOT_OFFICIAL', checkedAt: Date.now() };
+      const pairedResult = await pairedCheck(address, registry.assets);
+      lookupComplete = pairedResult.complete;
+      data = pairedResult.data ?? { address, verdict: 'NOT_OFFICIAL', checkedAt: Date.now(), ...(lookupComplete ? {} : { pairingUnchecked: true }) };
     } else {
       // DexScreener sometimes misses a call; fall back to the worker's last poll (board.json, ≤ a few minutes old)
       // so a shared card never says "n/a" for a stock we are quoting every minute.
@@ -367,7 +370,7 @@ async function checkToken(address: string): Promise<CheckData> {
     }
   }
   // cache only complete answers; an OFFICIAL row without a DEX price is retried on the next request
-  const incomplete = data.verdict === 'UNAVAILABLE' || (data.verdict === 'OFFICIAL' && data.dexPrice == null) || (data.verdict === 'PAIRED' && data.paired?.dexPrice == null);
+  const incomplete = !lookupComplete || data.verdict === 'UNAVAILABLE' || (data.verdict === 'OFFICIAL' && data.dexPrice == null) || (data.verdict === 'PAIRED' && data.paired?.dexPrice == null);
   if (!incomplete) {
     if (checkCache.size > 2_000) checkCache.clear();
     checkCache.set(key, { at: Date.now(), data });
@@ -377,12 +380,14 @@ async function checkToken(address: string): Promise<CheckData> {
 
 /**
  * A launch token (Clanker, Bankr, BaseStonk, Feel.cash, Sento…) launched against an official tokenized stock:
- * find its most liquid Base pool whose other side is on the official list, and check that stock. Clanker
- * launches are recognised onchain by asking the official factories (see clanker.ts).
+ * find the stock and check it. Two sources, asked together:
+ *  1. DexScreener: the most liquid Base pool whose other side is on the official list (any launchpad, with stats).
+ *  2. Onchain, for Clanker launches: the pair recorded at launch (see clanker.ts). It covers pools DexScreener does
+ *     not list, e.g. a launch nobody has traded yet. No minimum liquidity or volume in either.
  */
-async function pairedCheck(address: string, assets: Parameters<typeof findOfficial>[1]): Promise<CheckData | null> {
+async function pairedCheck(address: string, assets: Parameters<typeof findOfficial>[1]): Promise<{ data: CheckData | null; complete: boolean }> {
   const me = address.toLowerCase();
-  const pairs = await fetchTokenPairs(me);
+  const [pairs, { launch, complete }] = await Promise.all([fetchTokenPairs(me), clankerLaunch(me)]);
   for (const p of pairs) {
     const selfIsBase = p.base.address === me;
     if (!selfIsBase && p.quote.address !== me) continue;
@@ -392,26 +397,47 @@ async function pairedCheck(address: string, assets: Parameters<typeof findOffici
     const paired = await checkToken(other.address);
     if (paired.verdict !== 'OFFICIAL') continue;
     return {
-      address,
-      verdict: 'PAIRED',
-      symbol: self.symbol,
-      name: self.name,
-      checkedAt: Date.now(),
-      launch: {
+      complete,
+      data: {
+        address,
+        verdict: 'PAIRED',
         symbol: self.symbol,
         name: self.name,
-        launchpad: await clankerLaunchpad(me).catch(() => null),
-        pairAddress: p.pairAddress,
-        dexId: p.dexId,
-        url: p.url,
-        priceUsd: selfIsBase ? p.priceUsd : null,
-        liquidityUsd: p.liquidityUsd,
-        volume24hUsd: p.volume24hUsd,
+        checkedAt: Date.now(),
+        launch: {
+          symbol: self.symbol,
+          name: self.name,
+          launchpad: launch?.launchpad ?? null,
+          pairSource: 'dexscreener',
+          pairAddress: p.pairAddress,
+          dexId: p.dexId,
+          url: p.url,
+          priceUsd: selfIsBase ? p.priceUsd : null,
+          liquidityUsd: p.liquidityUsd,
+          volume24hUsd: p.volume24hUsd,
+        },
+        paired,
       },
-      paired,
     };
   }
-  return null;
+  if (launch?.pairedToken && findOfficial(launch.pairedToken, assets)) {
+    const paired = await checkToken(launch.pairedToken);
+    if (paired.verdict === 'OFFICIAL') {
+      return {
+        complete,
+        data: {
+          address,
+          verdict: 'PAIRED',
+          symbol: launch.symbol,
+          name: launch.name,
+          checkedAt: Date.now(),
+          launch: { symbol: launch.symbol, name: launch.name, launchpad: launch.launchpad, pairSource: 'onchain', pairAddress: null, dexId: 'uniswap', url: null, priceUsd: null, liquidityUsd: null, volume24hUsd: null },
+          paired,
+        },
+      };
+    }
+  }
+  return { data: null, complete };
 }
 
 /** The stock whose breaker matters for this check: the token itself, or the stock a launch token is paired with. */
